@@ -15,7 +15,7 @@ design source instead of guessing.
 Default design input for an implementation work package is the generated brief,
 not the UC/ADR sources. Before implementation work, read only:
 
-1. [`app-center/implements/README.md`](https://github.com/TokenTeam/iwut-docs/blob/main/app-center/implements/README.md) — the reading protocol.
+1. [`app-center/implementation-conventions.md`](https://github.com/TokenTeam/iwut-docs/blob/main/app-center/implementation-conventions.md) — engineering conventions.
 2. [`app-center/briefs/_engineering-baseline.md`](https://github.com/TokenTeam/iwut-docs/blob/main/app-center/briefs/_engineering-baseline.md) — cross-cutting
    architecture decisions; read once per session and reuse.
 3. `app-center/briefs/UC-APP-XXX.md` in the same Git repository — the brief for the active work
@@ -49,9 +49,8 @@ v1 definitions and require bindings for every Review; rebuild isolated fixtures,
 with no legacy data/client compatibility or writes to existing user databases.
 Preserve permissions, live qualification/Scope/URL gates, Profile working/public
 pointers and one-time decisions. User explicitly assigned App-related Proto and generated code to this work
-package on 2026-11-04. Implement the exact API handoff in
-docs/app-center/implements/2026-11-04-review-policy-api-handoff.md, commit inputs
-and outputs together, then pin that revision in App Center.
+package on 2026-11-04. Use the API contract defined by UC030/031 and the shared Proto. Commit API
+inputs and outputs together, then pin that revision in App Center.
 Do not modify Auth/Gateway/Console sources. Run serial targeted real Mongo
 regressions, then frozen check-full with Go 1.25.5 and committed docs (also
 check-auth-app if shared identity/Auth contracts change). Local commits only;
