@@ -273,7 +273,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		return nil, nil, err
 	}
 	scriptQueryRepository := mongo.NewScriptQueryRepository(database, scriptQueryCursorKey)
-	scriptQuery := usecase11.NewScriptQuery(scriptQueryRepository, systemClock)
+	scriptQuery := usecase11.NewScriptQuery(scriptQueryRepository, systemClock, grpcDraftScopeCatalog)
 	scriptManagementService := transport.NewScriptManagementService(resourceHandlers, draftHandlers, submitDraftHandler, decideReviewHandler, publicationHandler, scriptQuery)
 	scriptQueryService := transport.NewScriptQueryService(scriptQuery)
 	scriptDistributionRepository := mongo.NewScriptDistributionRepository(database, scriptQueryCursorKey)

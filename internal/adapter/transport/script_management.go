@@ -160,7 +160,8 @@ func hasUnknownScriptFields(message proto.Message) bool {
 func scriptResourceResponse(resource domain.Resource) *resourcev1.ScriptResource {
 	return &resourcev1.ScriptResource{
 		ResourceId: string(resource.ID), Name: resource.Metadata.Name, Purpose: resource.Metadata.Purpose,
-		Revision: resource.Revision, CreatedAt: timestamppb.New(resource.CreatedAt), UpdatedAt: timestamppb.New(resource.UpdatedAt),
+		ScopeSync: scriptScopeSyncResponse(resource.ScopeSync),
+		Revision:  resource.Revision, CreatedAt: timestamppb.New(resource.CreatedAt), UpdatedAt: timestamppb.New(resource.UpdatedAt),
 	}
 }
 

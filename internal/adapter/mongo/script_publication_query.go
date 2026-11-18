@@ -17,7 +17,10 @@ func (r *ScriptQueryRepository) GetPublication(ctx context.Context, resourceID d
 			return domain.PublicationState{}, err
 		}
 		state, _, err := NewScriptPublicationRepository(r.db).loadState(tx, resourceID)
-		return state, err
+		if err != nil {
+			return state, err
+		}
+		return withScriptPublicationScopeSync(tx, r.db, state)
 	})
 }
 

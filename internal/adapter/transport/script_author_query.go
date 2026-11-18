@@ -99,7 +99,8 @@ func ownScriptResourceResponse(item port.OwnedScriptResource) *authoringv1.OwnSc
 	resource := item.Resource
 	out := &authoringv1.OwnScriptResource{
 		ResourceId: string(resource.ID), Name: resource.Metadata.Name, Purpose: resource.Metadata.Purpose,
-		Revision: resource.Revision, CreatedAt: timestamppb.New(resource.CreatedAt), UpdatedAt: timestamppb.New(resource.UpdatedAt),
+		ScopeSync: scriptScopeSyncResponse(resource.ScopeSync),
+		Revision:  resource.Revision, CreatedAt: timestamppb.New(resource.CreatedAt), UpdatedAt: timestamppb.New(resource.UpdatedAt),
 	}
 	if item.LatestVersion != nil {
 		out.LatestVersion = scriptVersionSummaryResponse(*item.LatestVersion)

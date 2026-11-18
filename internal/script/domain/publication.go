@@ -51,6 +51,7 @@ func (s PublishedScript) Validate() error {
 }
 
 type PublicationState struct {
+	ScopeSync, HeadContentScopeSync             *ScopeSync
 	ResourceID                                  ResourceID
 	Head                                        *PublishedScript
 	PublicationRevision                         int64

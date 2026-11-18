@@ -160,7 +160,7 @@ func scriptVersionSummaryResponse(v port.ScriptVersionSummary) *queryv1.ScriptVe
 	state := versionv1.ScriptVersionState(versionv1.ScriptVersionState_value["SCRIPT_VERSION_STATE_"+string(v.State)])
 	return &queryv1.ScriptVersionSummary{ResourceId: string(v.ResourceID), VersionId: string(v.ID), VersionLabel: v.Label,
 		ContentFormat: v.Format, Digest: v.Digest, State: state, Revision: v.Revision,
-		CreatedAt: timestamppb.New(v.CreatedAt), UpdatedAt: timestamppb.New(v.UpdatedAt), ReviewId: string(v.ReviewID)}
+		CreatedAt: timestamppb.New(v.CreatedAt), UpdatedAt: timestamppb.New(v.UpdatedAt), ReviewId: string(v.ReviewID), ContentScopeSync: scriptScopeSyncResponse(v.ContentScopeSync)}
 }
 
 func scriptPendingSummaryResponse(review port.ScriptReviewSummary) *queryv1.PendingScriptReviewSummary {

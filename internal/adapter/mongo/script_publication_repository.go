@@ -247,8 +247,12 @@ func (r *ScriptPublicationRepository) ApplyPublication(ctx context.Context, cmd 
 			}
 		}
 		next, changed, err := state.Transition(cmd.Action, target, cmd.ExpectedRevision, cmd.Actor, at)
-		if err != nil || !changed {
-			return domain.PublicationResult{State: next}, err
+		if err != nil {
+			return empty, err
+		}
+		if !changed {
+			next, err = withScriptPublicationScopeSync(tx, r.db, next)
+			return domain.PublicationResult{State: next}, scriptPublicationScopeSyncError(err)
 		}
 		if !canonicalScriptID(string(cmd.EventID)) || gate.CoordinationRevision == math.MaxInt64 {
 			return empty, domain.ErrPublicationInconsistent
@@ -314,7 +318,18 @@ func (r *ScriptPublicationRepository) ApplyPublication(ctx context.Context, cmd 
 				return empty, err
 			}
 		}
+		next, err = withScriptPublicationScopeSync(tx, r.db, next)
+		if err != nil {
+			return empty, scriptPublicationScopeSyncError(err)
+		}
 		return domain.PublicationResult{State: next, Event: &domain.PublicationEvent{ID: cmd.EventID, ResourceID: cmd.ResourceID,
 			Action: cmd.Action, Revision: revision, Version: target, Actor: cmd.Actor, At: at, Reason: reason}}, nil
 	})
+}
+
+func scriptPublicationScopeSyncError(err error) error {
+	if errors.Is(err, port.ErrScriptQueryInconsistent) {
+		return domain.ErrPublicationInconsistent
+	}
+	return err
 }

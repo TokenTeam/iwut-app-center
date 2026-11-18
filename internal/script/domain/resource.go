@@ -52,6 +52,7 @@ func validText(value string, max int) bool {
 }
 
 type Resource struct {
+	ScopeSync   *ScopeSync
 	ID          ResourceID
 	Metadata    Metadata
 	Revision    int64

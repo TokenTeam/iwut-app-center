@@ -90,6 +90,7 @@ func scriptPublishedVersionResponse(v *domain.PublishedScript) *publicationv1.Sc
 
 func scriptPublicationStateResponse(s domain.PublicationState) *publicationv1.ScriptPublicationState {
 	return &publicationv1.ScriptPublicationState{ResourceId: string(s.ResourceID), Head: scriptPublishedVersionResponse(s.Head),
+		ScopeSync: scriptScopeSyncResponse(s.ScopeSync), HeadContentScopeSync: scriptScopeSyncResponse(s.HeadContentScopeSync),
 		PublicationRevision: s.PublicationRevision, AvailabilityRevision: s.AvailabilityRevision,
 		Availability:         publicationv1.ScriptDistributionAvailability(publicationv1.ScriptDistributionAvailability_value["SCRIPT_DISTRIBUTION_AVAILABILITY_"+s.Availability]),
 		PublicationUpdatedAt: timestamppb.New(s.PublicationUpdatedAt), AvailabilityUpdatedAt: timestamppb.New(s.AvailabilityUpdatedAt)}

@@ -6,6 +6,7 @@ import (
 	publicationport "iwut-app-center/internal/publication/port"
 
 	reviewport "iwut-app-center/internal/review/port"
+	scriptport "iwut-app-center/internal/script/port"
 	"iwut-app-center/internal/version/port"
 )
 
@@ -18,6 +19,7 @@ var ProviderSet = wire.NewSet(
 	wire.Bind(new(publicationport.ScopeCatalog), new(*PublicationScopeCatalog)),
 	NewGRPCDraftScopeCatalog,
 	wire.Bind(new(port.DraftScopeCatalog), new(*GRPCDraftScopeCatalog)),
+	wire.Bind(new(scriptport.ScriptScopeGateAuthority), new(*GRPCDraftScopeCatalog)),
 	NewReviewScopeCatalog,
 	wire.Bind(new(reviewport.ScopeCatalog), new(*ReviewScopeCatalog)),
 	NewGRPCDeveloperApprovalChecker,

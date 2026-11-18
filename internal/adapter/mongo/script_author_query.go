@@ -68,8 +68,22 @@ func (r *ScriptQueryRepository) ownedResources(ctx context.Context, actor shared
 		if err != nil {
 			return empty, err
 		}
+		keys := make([]string, 0, 2*len(rows))
+		for _, row := range rows {
+			resourceID := domain.ResourceID(row.Resource.ResourceID)
+			keys = append(keys, resourceScopeKey(resourceID))
+			if len(row.Latest) != 0 && row.Latest[0].State == domain.VersionApproved {
+				latest := row.Latest[0]
+				keys = append(keys, contentScopeKey(resourceID, latest.Format, latest.Digest))
+			}
+		}
+		projections, err := readScriptScopeSyncs(tx, r.db, keys)
+		if err != nil {
+			return empty, err
+		}
 		return projectScriptPage(r, rows, page.Limit, scope, func(row ownedScriptRow) (port.OwnedScriptResource, scriptCursorPosition, error) {
 			resource := row.Resource.resource()
+			resource.ScopeSync = projections[resourceScopeKey(resource.ID)]
 			item := port.OwnedScriptResource{Resource: resource}
 			position := scriptCursorPosition{At: resource.CreatedAt, ID: string(resource.ID)}
 			if resource.Validate() != nil || resource.OwnerAuthID != actor {
@@ -80,6 +94,9 @@ func (r *ScriptQueryRepository) ownedResources(ctx context.Context, actor shared
 				summary, err := scriptVersionSummary(version)
 				if err != nil || !version.version().AuthoredBy(actor) || summary.ResourceID != resource.ID {
 					return item, position, port.ErrScriptQueryInconsistent
+				}
+				if summary.State == domain.VersionApproved {
+					summary.ContentScopeSync = projections[contentScopeKey(resource.ID, summary.Format, summary.Digest)]
 				}
 				item.LatestVersion = &summary
 			}

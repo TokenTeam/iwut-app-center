@@ -144,29 +144,45 @@ func (r *ScriptQueryRepository) ListResources(ctx context.Context, reader port.S
 	if err := r.applyCursor(page.Cursor, scope, filter, "createdAt", "resourceId"); err != nil {
 		return empty, err
 	}
-	docs, err := readScriptResourceRows[scriptResourceDocument](ctx, r.db, dm.Pipeline{
-		{{Key: "$match", Value: filter}},
-		{{Key: "$sort", Value: bson.D{{Key: "createdAt", Value: -1}, {Key: "resourceId", Value: -1}}}},
-		scriptResourceVersionLookup("visible", true),
-		{{Key: "$match", Value: bson.M{"visible.0": bson.M{"$exists": true}}}},
-		{{Key: "$limit", Value: int64(page.Limit) + 1}},
-		{{Key: "$unset", Value: "visible"}},
-	})
-	if err != nil {
-		return empty, err
-	}
-	return projectScriptPage(r, docs, page.Limit, scope, func(doc scriptResourceDocument) (domain.Resource, scriptCursorPosition, error) {
-		resource := doc.resource()
-		if resource.Validate() != nil {
-			return domain.Resource{}, scriptCursorPosition{}, port.ErrScriptQueryInconsistent
+	return withScriptTransaction(ctx, r.db, func(tx context.Context) (port.ScriptPage[domain.Resource], error) {
+		docs, err := readScriptResourceRows[scriptResourceDocument](tx, r.db, dm.Pipeline{
+			{{Key: "$match", Value: filter}},
+			{{Key: "$sort", Value: bson.D{{Key: "createdAt", Value: -1}, {Key: "resourceId", Value: -1}}}},
+			scriptResourceVersionLookup("visible", true),
+			{{Key: "$match", Value: bson.M{"visible.0": bson.M{"$exists": true}}}},
+			{{Key: "$limit", Value: int64(page.Limit) + 1}},
+			{{Key: "$unset", Value: "visible"}},
+		})
+		if err != nil {
+			return empty, err
 		}
-		return resource, scriptCursorPosition{At: resource.CreatedAt, ID: string(resource.ID)}, nil
+
+		keys := make([]string, 0, len(docs))
+		for _, doc := range docs {
+			keys = append(keys, resourceScopeKey(domain.ResourceID(doc.ResourceID)))
+		}
+		projections, err := readScriptScopeSyncs(tx, r.db, keys)
+		if err != nil {
+			return empty, err
+		}
+		return projectScriptPage(r, docs, page.Limit, scope, func(doc scriptResourceDocument) (domain.Resource, scriptCursorPosition, error) {
+			resource := doc.resource()
+			if resource.Validate() != nil {
+				return domain.Resource{}, scriptCursorPosition{}, port.ErrScriptQueryInconsistent
+			}
+			resource.ScopeSync = projections[resourceScopeKey(resource.ID)]
+			return resource, scriptCursorPosition{At: resource.CreatedAt, ID: string(resource.ID)}, nil
+		})
 	})
 }
 
 func (r *ScriptQueryRepository) GetResource(ctx context.Context, id domain.ResourceID) (domain.Resource, error) {
 	return withScriptTransaction(ctx, r.db, func(tx context.Context) (domain.Resource, error) {
-		return r.visibleResource(tx, id)
+		resource, err := r.visibleResource(tx, id)
+		if err != nil {
+			return resource, err
+		}
+		return withScriptResourceScopeSync(tx, r.db, resource)
 	})
 }
 
@@ -222,10 +238,23 @@ func (r *ScriptQueryRepository) ListVersions(ctx context.Context, reader port.Sc
 		if err != nil {
 			return empty, err
 		}
+		keys := make([]string, 0, len(docs))
+		for _, doc := range docs {
+			if doc.State == domain.VersionApproved {
+				keys = append(keys, contentScopeKey(resource, doc.Format, doc.Digest))
+			}
+		}
+		projections, err := readScriptScopeSyncs(tx, r.db, keys)
+		if err != nil {
+			return empty, err
+		}
 		return projectScriptPage(r, docs, page.Limit, scope, func(doc scriptVersionDocument) (port.ScriptVersionSummary, scriptCursorPosition, error) {
 			summary, err := scriptVersionSummary(doc)
 			if !doc.version().AuthoredBy(parent.OwnerAuthID) {
 				return summary, scriptCursorPosition{}, port.ErrScriptQueryInconsistent
+			}
+			if summary.State == domain.VersionApproved {
+				summary.ContentScopeSync = projections[contentScopeKey(resource, summary.Format, summary.Digest)]
 			}
 			if reader.Own {
 				summary.ReviewID = reviews[summary.ID]
@@ -255,6 +284,14 @@ func (r *ScriptQueryRepository) GetVersion(ctx context.Context, reader port.Scri
 		summary, err := scriptVersionSummary(toScriptVersionDocument(version))
 		if err != nil {
 			return empty, err
+		}
+		if version.State == domain.VersionApproved {
+			key := contentScopeKey(resource, summary.Format, summary.Digest)
+			projections, syncErr := readScriptScopeSyncs(tx, r.db, []string{key})
+			if syncErr != nil {
+				return empty, syncErr
+			}
+			summary.ContentScopeSync = projections[key]
 		}
 		result := port.ScriptVersionDetail{Version: summary}
 		if version.State != domain.VersionDraft {

@@ -109,8 +109,11 @@ func (r *ScriptResourceRepository) ReplaceResourceMetadata(ctx context.Context, 
 			return domain.Resource{}, fmt.Errorf("read script resource: %w", err)
 		}
 		next, changed, err := doc.resource().Replace(cmd.ExpectedRevision, cmd.Metadata, cmd.Actor, at)
-		if err != nil || !changed {
+		if err != nil {
 			return next, err
+		}
+		if !changed {
+			return withScriptResourceScopeSync(tx, r.database, next)
 		}
 		result, err := collection.UpdateOne(tx,
 			append(filter, bson.E{Key: "revision", Value: cmd.ExpectedRevision}),
@@ -133,7 +136,7 @@ func (r *ScriptResourceRepository) ReplaceResourceMetadata(ctx context.Context, 
 		if err := setScriptResourceScope(tx, r.database, next, nil, false, at); err != nil {
 			return domain.Resource{}, err
 		}
-		return next, nil
+		return withScriptResourceScopeSync(tx, r.database, next)
 	})
 }
 

@@ -31,6 +31,7 @@ type ScriptPage[T any] struct {
 }
 
 type ScriptVersionSummary struct {
+	ContentScopeSync      *domain.ScopeSync
 	ResourceID            domain.ResourceID
 	ID                    domain.VersionID
 	Label, Format, Digest string
@@ -99,4 +100,10 @@ type ScriptQueryRepository interface {
 	GetVersion(context.Context, ScriptReadScope, domain.ResourceID, domain.VersionID) (ScriptVersionDetail, error)
 	ListPendingReviews(context.Context, ScriptReadScope, domain.ResourceID, ScriptPageRequest) (ScriptPage[ScriptReviewSummary], error)
 	GetReview(context.Context, domain.ResourceID, domain.VersionID, domain.ReviewID) (ScriptReviewDetail, error)
+}
+
+// ScriptScopeGateAuthority observes current platform enablement for the exact
+// resource source already confirmed by App.
+type ScriptScopeGateAuthority interface {
+	ScopeGate(context.Context, domain.ScopeSync) string
 }

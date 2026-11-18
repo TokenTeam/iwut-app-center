@@ -59,12 +59,19 @@ func ScriptReadAccess(identity shared.TrustedIdentity, kind ScriptReadKind) (por
 }
 
 type ScriptQuery struct {
-	repo  port.ScriptQueryRepository
-	clock port.Clock
+	repo           port.ScriptQueryRepository
+	clock          port.Clock
+	scopeAuthority port.ScriptScopeGateAuthority
 }
 
-func NewScriptQuery(repo port.ScriptQueryRepository, clock port.Clock) *ScriptQuery {
-	return &ScriptQuery{repo: repo, clock: clock}
+func NewScriptQuery(repo port.ScriptQueryRepository, clock port.Clock, authority port.ScriptScopeGateAuthority) *ScriptQuery {
+	return &ScriptQuery{repo: repo, clock: clock, scopeAuthority: authority}
+}
+
+func (q *ScriptQuery) observeScopeGate(ctx context.Context, sync *domain.ScopeSync) {
+	if sync != nil && sync.GateReason == "" && sync.Status == domain.ScopeConfirmed && sync.SourceAvailable {
+		sync.GateReason = q.scopeAuthority.ScopeGate(ctx, *sync)
+	}
 }
 
 func scriptPage(limit *int32, cursor string) (port.ScriptPageRequest, error) {
@@ -101,7 +108,11 @@ func (q *ScriptQuery) GetResource(ctx context.Context, identity shared.TrustedId
 	if err != nil {
 		return domain.Resource{}, err
 	}
-	return q.repo.GetResource(ctx, id)
+	result, err := q.repo.GetResource(ctx, id)
+	if err == nil {
+		q.observeScopeGate(ctx, result.ScopeSync)
+	}
+	return result, err
 }
 
 func (q *ScriptQuery) ListVersions(ctx context.Context, identity shared.TrustedIdentity, resourceID string, state domain.VersionState, limit *int32, cursor string) (port.ScriptPage[port.ScriptVersionSummary], error) {
@@ -218,7 +229,14 @@ func (q *ScriptQuery) GetPublication(ctx context.Context, identity shared.Truste
 	if err != nil {
 		return domain.PublicationState{}, err
 	}
-	return q.repo.GetPublication(ctx, id)
+	result, err := q.repo.GetPublication(ctx, id)
+	if err == nil {
+		if result.Head != nil && (result.HeadContentScopeSync == nil || result.HeadContentScopeSync.Status != domain.ScopeConfirmed) && result.ScopeSync != nil && result.ScopeSync.GateReason == "" {
+			result.ScopeSync.GateReason = domain.ScopeGateNotReady
+		}
+		q.observeScopeGate(ctx, result.ScopeSync)
+	}
+	return result, err
 }
 func (q *ScriptQuery) ListPublicationHistory(ctx context.Context, identity shared.TrustedIdentity, resource string, limit *int32, cursor string) (port.ScriptPage[port.PublicationHistoryItem], error) {
 	var empty port.ScriptPage[port.PublicationHistoryItem]
@@ -256,7 +274,11 @@ func (q *ScriptQuery) GetOwnResource(ctx context.Context, actor shared.AuthID, r
 	if err != nil {
 		return port.OwnedScriptResource{}, err
 	}
-	return q.repo.GetOwnResource(ctx, actor, id)
+	result, err := q.repo.GetOwnResource(ctx, actor, id)
+	if err == nil {
+		q.observeScopeGate(ctx, result.Resource.ScopeSync)
+	}
+	return result, err
 }
 
 func (q *ScriptQuery) ListOwnVersions(ctx context.Context, actor shared.AuthID, resourceID string, state domain.VersionState, limit *int32, cursor string) (port.ScriptPage[port.ScriptVersionSummary], error) {
