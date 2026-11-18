@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -308,6 +309,11 @@ func (r *ApplicationPublicationRepository) placeInTestTransaction(ctx context.Co
 			return nil, publicationport.ErrApplicationPublicationRevisionConflict
 		}
 	}
+	if !current.IsNoOp() {
+		if err := r.checkPublicationScopeEvidence(ctx, current, validation.ScopeValidation); err != nil {
+			return nil, err
+		}
+	}
 	result, err := current.PlaceInTest(publicationID, historyID, adminID, validation, changedAt)
 	if err != nil {
 		return nil, err
@@ -397,6 +403,11 @@ func (r *ApplicationPublicationRepository) SetStable(ctx context.Context, candid
 			actual := current.Publication()
 			if actual == nil || actual.PublicationID() != old.PublicationID() || actual.Revision() != old.Revision() {
 				return nil, publicationport.ErrApplicationPublicationRevisionConflict
+			}
+		}
+		if !current.IsNoOp() {
+			if err := r.checkPublicationScopeEvidence(tx, base, validation.ScopeValidation); err != nil {
+				return nil, err
 			}
 		}
 		changed, changeErr := current.SetStable(publicationID, historyID, adminID, validation, changedAt.UTC().Truncate(time.Millisecond))
@@ -628,6 +639,12 @@ func (r *ApplicationPublicationRepository) SetGrey(ctx context.Context, candidat
 			if before == nil || after == nil || after.ReviewID() != before.ReviewID() || after.VersionRevision() != before.VersionRevision() || !after.Snapshot().Equal(before.Snapshot()) {
 				return nil, publicationport.ErrApplicationReviewStateInconsistent
 			}
+			if validation == nil {
+				return nil, fmt.Errorf("missing Scope validation")
+			}
+			if err := r.checkPublicationScopeEvidence(tx, after, validation.ScopeValidation); err != nil {
+				return nil, err
+			}
 		}
 		changed, changeErr := current.SetGrey(rolloutID, seed, historyID, adminID, validation, changedAt.UTC().Truncate(time.Millisecond))
 		if changeErr != nil || !changed.Changed() {
@@ -773,4 +790,27 @@ func isPublicationPartitionDuplicate(err error) bool {
 		}
 	}
 	return false
+}
+
+func (r *ApplicationPublicationRepository) checkPublicationScopeEvidence(ctx context.Context, candidate *publicationdomain.TestPlacementCandidate, evidence []shared.ScopeValidationItem) error {
+	if evidence == nil {
+		return nil
+	}
+	if !shared.ScopeValidationMatches(evidence, candidate.AllScopes(), false) {
+		return publicationport.ErrApplicationPublicationStateInconsistent
+	}
+	if !slices.ContainsFunc(evidence, func(item shared.ScopeValidationItem) bool { return item.SourceRevision != 0 }) {
+		return nil
+	}
+	review, err := loadApplicationScriptReview(ctx, r.database, candidate.ApplicationID().String(), candidate.VersionID().String())
+	if err != nil {
+		return publicationScriptGateError(err)
+	}
+	if err := requireApprovedScriptScopeSources(ctx, r.database, review, false, evidence...); err != nil {
+		if errors.Is(err, shared.ErrScriptDependencyPending) {
+			return publicationport.ErrApplicationScriptDependencyUnavailable
+		}
+		return publicationScriptGateError(err)
+	}
+	return nil
 }

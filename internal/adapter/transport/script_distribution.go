@@ -117,11 +117,15 @@ func (s *ScriptDistributionService) GetApplicationScriptContent(ctx context.Cont
 	if err != nil {
 		return nil, scriptDistributionError(err)
 	}
+	return applicationScriptContentResource(result), nil
+}
+
+func applicationScriptContentResource(result domain.ApplicationScriptContent) *v1.ApplicationScriptContent {
 	target, content := result.Target, result.Content
 	d := content.Descriptor
 	return &v1.ApplicationScriptContent{ApplicationId: target.ApplicationID.String(), ApplicationVersionId: target.ApplicationVersionID, PublicationRevision: target.PublicationRevision,
 		Channel: runtimev1.LaunchChannel(runtimev1.LaunchChannel_value["LAUNCH_CHANNEL_"+target.Channel]), RpcApiMajor: target.RPCAPIMajor,
-		ResourceId: string(d.ResourceID), VersionId: string(d.VersionID), ContentFormat: d.Format, Digest: d.Digest, ByteLength: d.ByteLength, ContentText: content.Text, AsOf: timestamppb.New(content.AsOf)}, nil
+		ResourceId: string(d.ResourceID), VersionId: string(d.VersionID), ContentFormat: d.Format, Digest: d.Digest, ByteLength: d.ByteLength, ContentText: content.Text, AsOf: timestamppb.New(content.AsOf)}
 }
 
 func scriptDistributionError(err error) error {

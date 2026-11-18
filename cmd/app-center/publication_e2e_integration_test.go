@@ -185,7 +185,7 @@ func TestE2E_UCAPP007_BR_PUB_001_010_TestPlacement(t *testing.T) {
 	if err := protojson.Unmarshal(body, &created); err != nil {
 		t.Fatal(err)
 	}
-	if !created.GetChanged() || created.GetPublication().GetRevision() != 1 || created.GetHistory() == nil || created.GetHistory().PreviousVersionId != nil || created.GetHistory().GetScopeCatalogRevision() != 11 {
+	if !created.GetChanged() || created.GetPublication().GetRevision() != 1 || created.GetHistory() == nil || created.GetHistory().PreviousVersionId != nil || !e2eScopeEvidenceHasRevision(created.GetHistory().GetScopeValidation(), 11) {
 		t.Fatalf("created=%v", &created)
 	}
 	code, body = put(adminToken, 3, firstVersion, nil)

@@ -29,6 +29,9 @@ const (
 	IdentityAudienceEnv             = "APP_CENTER_IDENTITY_AUDIENCE"
 	IdentityMaxTTLEnv               = "APP_CENTER_IDENTITY_MAX_TTL"
 	IdentityClockSkewEnv            = "APP_CENTER_IDENTITY_CLOCK_SKEW"
+	ScriptExecutionIssuerEnv        = "APP_CENTER_SCRIPT_EXECUTION_ISSUER"
+	ScriptExecutionKIDEnv           = "APP_CENTER_SCRIPT_EXECUTION_KID"
+	ScriptExecutionPublicKeyFileEnv = "APP_CENTER_SCRIPT_EXECUTION_PUBLIC_KEY_FILE"
 	IdentityPublicKeysEnv           = "APP_CENTER_IDENTITY_PUBLIC_KEYS"
 	AuthScopeCatalogTargetEnv       = "APP_CENTER_AUTH_SCOPE_CATALOG_GRPC_TARGET"
 	ServiceIdentityIDEnv            = "APP_CENTER_SERVICE_IDENTITY_ID"
@@ -90,6 +93,10 @@ type Config struct {
 
 	MongoURI      string
 	MongoDatabase string
+
+	ScriptExecutionIssuer        string
+	ScriptExecutionKID           string
+	ScriptExecutionPublicKeyFile string
 
 	IdentityIssuer         string
 	IdentityAudience       string
@@ -307,6 +314,25 @@ func Load(lookup LookupEnv) (Config, error) {
 		if err != nil || configuration.ServiceIdentityClockSkew < 0 {
 			return Config{}, fmt.Errorf("%w: %s must be a non-negative Go duration", ErrInvalidConfiguration, ServiceClockSkewEnv)
 		}
+	}
+
+	scriptSettings := map[string]*string{
+		ScriptExecutionIssuerEnv:        &configuration.ScriptExecutionIssuer,
+		ScriptExecutionKIDEnv:           &configuration.ScriptExecutionKID,
+		ScriptExecutionPublicKeyFileEnv: &configuration.ScriptExecutionPublicKeyFile,
+	}
+	configured := 0
+	for name, field := range scriptSettings {
+		if value, exists := lookup(name); exists {
+			if value == "" || value != strings.TrimSpace(value) {
+				return Config{}, fmt.Errorf("%w: %s must be nonempty", ErrInvalidConfiguration, name)
+			}
+			*field = value
+			configured++
+		}
+	}
+	if configured != 0 && configured != len(scriptSettings) {
+		return Config{}, fmt.Errorf("%w: script execution requires issuer, key ID and public key file", ErrInvalidConfiguration)
 	}
 
 	if raw, found := lookup(IdentityMaxTTLEnv); found {

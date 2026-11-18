@@ -50,12 +50,12 @@ func checkLatestTestHistory(p applicationPublicationDocument, h *applicationPubl
 		return bad
 	}
 	if h.Action == "CLEAR_TEST_VERSION" {
-		if p.TestVersionID != nil || h.PreviousVersionID == nil || !shared.IsUUIDv7(*h.PreviousVersionID) || h.PublicationRevision < 2 || h.NewVersionID != nil || h.ApprovedReviewID != nil || h.ScopeCatalogRevision != nil || h.PreflightPolicyVersion != nil {
+		if p.TestVersionID != nil || h.PreviousVersionID == nil || !shared.IsUUIDv7(*h.PreviousVersionID) || h.PublicationRevision < 2 || h.NewVersionID != nil || h.ApprovedReviewID != nil || (h.ScopeCatalogRevision != nil || h.ScopeValidation != nil) || h.PreflightPolicyVersion != nil {
 			return bad
 		}
 		return nil
 	}
-	if h.Action != "SET_TEST_VERSION" || p.TestVersionID == nil || h.NewVersionID == nil || *h.NewVersionID != *p.TestVersionID || h.ApprovedReviewID == nil || !shared.IsUUIDv7(*h.ApprovedReviewID) || h.ScopeCatalogRevision == nil || *h.ScopeCatalogRevision < 1 || h.PreflightPolicyVersion == nil {
+	if h.Action != "SET_TEST_VERSION" || p.TestVersionID == nil || h.NewVersionID == nil || *h.NewVersionID != *p.TestVersionID || h.ApprovedReviewID == nil || !shared.IsUUIDv7(*h.ApprovedReviewID) || !h.validScopeValidation() || h.PreflightPolicyVersion == nil {
 		return bad
 	}
 	return nil

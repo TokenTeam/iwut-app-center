@@ -162,11 +162,12 @@ func confirmedScriptScope(ctx context.Context, db *dm.Database, descriptor domai
 	resource := port.ScopeSourceTarget{Kind: port.ResourceState, ResourceID: string(descriptor.ResourceID)}
 	content := port.ScopeSourceTarget{Kind: port.ContentRegistration, ResourceID: resource.ResourceID, Format: descriptor.Format, Digest: descriptor.Digest}
 	var resourceSource scriptScopeSourceDocument
+	pending := false
 	for _, key := range []port.ScopeSourceTarget{resource, content} {
 		var found scriptScopeSourceDocument
 		err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": key.AggregateKey()}).Decode(&found)
 		if errors.Is(err, dm.ErrNoDocuments) {
-			return scriptScopeSourceDocument{}, domain.ErrScriptContentUnavailable
+			return scriptScopeSourceDocument{}, domain.ErrDistributionStateInconsistent
 		}
 		if err != nil {
 			return scriptScopeSourceDocument{}, err
@@ -176,12 +177,17 @@ func confirmedScriptScope(ctx context.Context, db *dm.Database, descriptor domai
 			key.Kind == port.ContentRegistration && (target.SourceRevision != 1 || target.ByteLength != descriptor.ByteLength) {
 			return scriptScopeSourceDocument{}, domain.ErrDistributionStateInconsistent
 		}
-		if found.ConfirmedRevision != target.SourceRevision || found.ConfirmedOperationID != found.OperationID || !shared.ValidScriptDigest(found.ConfirmedDigest) {
-			return scriptScopeSourceDocument{}, domain.ErrScriptContentUnavailable
+		if found.ConfirmedRevision == 0 && found.ConfirmedOperationID == "" && found.ConfirmedDigest == "" {
+			pending = true
+		} else if found.ConfirmedRevision != target.SourceRevision || found.ConfirmedOperationID != found.OperationID || !shared.ValidScriptDigest(found.ConfirmedDigest) {
+			return scriptScopeSourceDocument{}, domain.ErrDistributionStateInconsistent
 		}
 		if key.Kind == port.ResourceState {
 			resourceSource = found
 		}
+	}
+	if pending {
+		return resourceSource, domain.ErrScriptContentUnavailable
 	}
 	return resourceSource, nil
 }
@@ -192,7 +198,7 @@ func declaresScriptScope(review *reviewdomain.ApplicationReview, resourceID stri
 	return slices.Contains(snapshot.RequiredScopes(), name) || slices.Contains(snapshot.OptionalScopes(), name)
 }
 
-func requireApprovedScriptScopeSources(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, lock bool) error {
+func requireApprovedScriptScopeSources(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, lock bool, evidence ...shared.ScopeValidationItem) error {
 	facts := review.ScriptDependencies()
 	slices.SortFunc(facts, func(a, b shared.FrozenScriptReference) int { return strings.Compare(a.ResourceID, b.ResourceID) })
 	for _, fact := range facts {
@@ -203,13 +209,21 @@ func requireApprovedScriptScopeSources(ctx context.Context, db *dm.Database, rev
 		if err != nil {
 			return err
 		}
-		_, err = confirmedScriptScope(ctx, db, domain.ScriptDescriptor{ResourceID: domain.ResourceID(fact.ResourceID), VersionID: domain.VersionID(fact.VersionID),
+		source, err := confirmedScriptScope(ctx, db, domain.ScriptDescriptor{ResourceID: domain.ResourceID(fact.ResourceID), VersionID: domain.VersionID(fact.VersionID),
 			Format: fact.Format, Digest: fact.Digest, ByteLength: int64(len(dependency.version.Text))})
 		if errors.Is(err, domain.ErrScriptContentUnavailable) {
 			return shared.ErrScriptDependencyPending
 		}
 		if err != nil {
 			return err
+		}
+		if evidence != nil {
+			index, found := slices.BinarySearchFunc(evidence, "script."+fact.ResourceID, func(item shared.ScopeValidationItem, name string) int {
+				return strings.Compare(item.Name, name)
+			})
+			if !found || evidence[index].SourceRevision != source.ConfirmedRevision || evidence[index].SourceDigest != source.ConfirmedDigest {
+				return shared.ErrScriptDependencyPending
+			}
 		}
 		if lock {
 			if err := lockScriptScopeResource(ctx, db, fact.ResourceID); err != nil {

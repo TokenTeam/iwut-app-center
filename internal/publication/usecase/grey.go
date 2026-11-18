@@ -68,7 +68,7 @@ func (h *SetGreyRolloutHandler) Handle(ctx context.Context, identity shared.Deve
 		if approved == nil || h.scopeCatalog == nil || h.launchPolicy == nil {
 			return nil, domain.NewInternalError(nil)
 		}
-		revision, validateErr := h.scopeCatalog.EnsureAllRequestable(ctx, approved.AllScopes())
+		evidence, validateErr := h.scopeCatalog.ValidateScopeEvidence(ctx, approved.AllScopes())
 		if validateErr != nil {
 			switch {
 			case errors.Is(validateErr, port.ErrScopeNotRequestable):
@@ -90,8 +90,8 @@ func (h *SetGreyRolloutHandler) Handle(ctx context.Context, identity shared.Deve
 				return nil, domain.NewInternalError(validateErr)
 			}
 		}
-		value := domain.PublicationValidation{ScopeCatalogRevision: revision, PreflightPolicyVersion: policy}
-		if !value.Valid() {
+		value := domain.PublicationValidation{ScopeValidation: evidence, PreflightPolicyVersion: policy}
+		if !value.Valid() || !shared.ScopeValidationMatches(evidence, approved.AllScopes(), false) {
 			return nil, domain.NewInternalError(nil)
 		}
 		validation = &value

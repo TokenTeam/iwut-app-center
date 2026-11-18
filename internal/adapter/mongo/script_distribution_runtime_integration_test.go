@@ -148,6 +148,11 @@ func TestScriptDistributionRuntimeIntegration_UCAPP047_BRSCR019020(t *testing.T)
 }
 
 func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
+	t.Run("required", func(t *testing.T) { testScriptRuntimeAvailability(t, false) })
+	t.Run("optional", func(t *testing.T) { testScriptRuntimeAvailability(t, true) })
+}
+
+func testScriptRuntimeAvailability(t *testing.T, optional bool) {
 	f := newOAuthProviderFixture(t)
 	version, _, at := approvedPublicationFixture(t, f.db)
 	if _, err := NewScriptPublicationRepository(f.db).ApplyPublication(t.Context(), scriptPublicationCommand(t, version.ResourceID, version.ID, sd.PublishScript, 1, at)); err != nil {
@@ -164,7 +169,11 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 	rpc, _ := vd.NewRPCApiRange(1, 3)
 	caps, _ := vd.NewCapabilitySet([]string{"camera.read.v1"})
 	scopeName := "script." + string(version.ResourceID)
-	scopes, _ := vd.NewScopeRequest([]string{"profile.basic", scopeName}, nil)
+	required, optionalNames := []string{"profile.basic", scopeName}, []string(nil)
+	if optional {
+		required, optionalNames = []string{"profile.basic"}, []string{scopeName}
+	}
+	scopes, _ := vd.NewScopeRequest(required, optionalNames)
 	redirects, _ := vd.NewOAuthRedirectConfiguration([]string{"https://public-one.oauth.example.edu/callback"}, []string{"https://confidential-one.oauth.example.edu/callback"})
 	replacement, err := vd.NewDraftApplicationVersionReplacementWithOAuth(label, launch, rpc, caps, scopes, redirects)
 	if err != nil {
@@ -211,6 +220,34 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 		runtime.ScriptBindings[0].SourceRevision != 2 {
 		t.Fatalf("invalid exact content binding: %+v", runtime.ScriptBindings)
 	}
+	binding := runtime.ScriptBindings[0]
+	execution := NewScriptDistributionRepository(f.db, ScriptQueryCursorKey{})
+	proof := sp.ScriptExecutionAuthorization{
+		Target: sd.ApplicationScriptTarget{ApplicationID: seed.applicationID, ApplicationVersionID: runtime.VersionID,
+			PublicationRevision: runtime.PublicationRevision, Channel: string(runtime.Channel), RPCAPIMajor: runtime.RPCAPIMajor},
+		Subject: f.membership.TesterAuthID(), ClientID: f.publicID.String(), ClientEpoch: runtime.AuthorizationEpoch,
+		ProfileRevisionID: runtime.Display.ProfileRevisionID,
+		Descriptor: sd.ScriptDescriptor{ResourceID: version.ResourceID, VersionID: version.ID, Format: binding.Format,
+			Digest: binding.Digest, ByteLength: binding.ByteLength},
+		SourceRevision: binding.SourceRevision, SourceDigest: binding.TargetDigest,
+	}
+	if body, err := execution.GetScriptExecutionContent(t.Context(), proof, time.Now()); err != nil || body.Content.Text != version.Content.Text {
+		t.Fatal("protected execution failed to return the original bytes", err)
+	}
+	mutations := []func(*sp.ScriptExecutionAuthorization){
+		func(p *sp.ScriptExecutionAuthorization) { p.Subject = "non-tester" },
+		func(p *sp.ScriptExecutionAuthorization) { p.ClientEpoch++ },
+		func(p *sp.ScriptExecutionAuthorization) { p.Target.PublicationRevision++ },
+		func(p *sp.ScriptExecutionAuthorization) { p.Descriptor.Digest = strings.Repeat("b", 64) },
+		func(p *sp.ScriptExecutionAuthorization) { p.SourceRevision++ },
+	}
+	for i, mutate := range mutations {
+		mismatch := proof
+		mutate(&mismatch)
+		if body, err := execution.GetScriptExecutionContent(t.Context(), mismatch, time.Now()); !errors.Is(err, sd.ErrScriptContentUnavailable) || body.Content.Text != "" {
+			t.Fatalf("mismatch %d exposed protected bytes: %v", i, err)
+		}
+	}
 	wrong := runtime.Version()
 	wrong.ScriptBindingsDigest = strings.Repeat("b", 64)
 	if _, err := provider.ResolveAuthorizationContext(t.Context(), f.publicID, f.membership.TesterAuthID(), od.ChannelTest, 1, 2, wrong, time.Now()); !errors.Is(err, op.ErrRuntimeVersionChanged) {
@@ -223,14 +260,36 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 	if _, err := NewScriptPublicationRepository(f.db).ApplyPublication(t.Context(), scriptPublicationCommand(t, version.ResourceID, "", sd.SuspendScript, 1, at)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.ResolveRuntime(t.Context(), f.publicID, od.ChannelTest, 1, 2, time.Now()); !errors.Is(err, op.ErrRuntimeUnavailable) {
+	afterPause, err := provider.ResolveRuntime(t.Context(), f.publicID, od.ChannelTest, 1, 2, time.Now())
+	oldRuntimeErr := op.ErrRuntimeUnavailable
+	if optional {
+		oldRuntimeErr = op.ErrRuntimeVersionChanged
+		if err != nil || !slices.Equal(afterPause.OptionalScopes, []string{scopeName}) ||
+			len(afterPause.ScriptBindings) != 1 || !afterPause.ScriptBindings[0].Unavailable ||
+			afterPause.ScriptBindings[0].VersionID != string(version.ID) || afterPause.ScriptBindings[0].SourceRevision != 0 {
+			t.Fatalf("optional pause lost approved declaration or application runtime: %v", err)
+		}
+		if _, err := provider.ResolveAuthorizationContext(t.Context(), f.publicID, f.membership.TesterAuthID(), od.ChannelTest, 1, 2, afterPause.Version(), time.Now()); err != nil {
+			t.Fatal("optional pause blocked current authorization context", err)
+		}
+	} else if !errors.Is(err, op.ErrRuntimeUnavailable) {
 		t.Fatal("pre-login bypassed script pause", err)
 	}
-	if _, err := provider.ResolveAuthorizationContext(t.Context(), f.publicID, f.membership.TesterAuthID(), od.ChannelTest, 1, 2, runtime.Version(), time.Now()); !errors.Is(err, op.ErrRuntimeUnavailable) {
+	if _, err := provider.ResolveAuthorizationContext(t.Context(), f.publicID, f.membership.TesterAuthID(), od.ChannelTest, 1, 2, runtime.Version(), time.Now()); !errors.Is(err, oldRuntimeErr) {
 		t.Fatal("unchanged tuple bypassed current gate", err)
+	}
+	if body, err := execution.GetScriptExecutionContent(t.Context(), proof, time.Now()); !errors.Is(err, sd.ErrScriptContentUnavailable) || body.Content.Text != "" {
+		t.Fatal("paused resource still returned protected content", err)
 	}
 	after, err := provider.GetPublishedRedirects(t.Context(), seed.applicationID, time.Now())
 	if err != nil || before.ApplicationID != after.ApplicationID || !slices.Equal(before.Entries, after.Entries) || !slices.Equal(before.RedirectURIs, after.RedirectURIs) {
 		t.Fatal("script pause altered sector callback facts", err)
 	}
+	if _, err := f.db.Collection(scriptPublishedVersionsCollection).DeleteOne(t.Context(), bson.M{"resourceId": version.ResourceID, "version.versionId": version.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ResolveRuntime(t.Context(), f.publicID, od.ChannelTest, 1, 2, time.Now()); !errors.Is(err, op.ErrStateInconsistent) {
+		t.Fatal("missing permanent proof was treated as normal optional unavailability", err)
+	}
+
 }

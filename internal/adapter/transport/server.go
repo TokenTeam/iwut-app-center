@@ -175,6 +175,7 @@ const (
 
 // ServerConfig carries the two listen addresses validated at startup.
 type ServerConfig struct {
+	ScriptExecutionProof         ScriptExecutionProofConfig
 	HTTPAddr                     string
 	GRPCAddr                     string
 	ApplicationClosureEnabled    bool
@@ -514,6 +515,13 @@ func NewServers(
 	if filterService != nil {
 		filterv1.RegisterApplicationFilterServiceHTTPServer(httpServer, filterService)
 	}
+	scriptProofVerifier, err := loadScriptExecutionVerifier(config.ScriptExecutionProof, verifier, serviceVerifier)
+	if err != nil {
+		return nil, err
+	}
+	if scriptProofVerifier != nil && scriptDistribution == nil {
+		return nil, errors.New("script execution requires script distribution")
+	}
 	grpcIdentityMiddleware := identityMiddleware(verifier)
 	if serviceVerifier != nil {
 		grpcIdentityMiddleware = authenticationMiddleware(verifier, serviceVerifier)
@@ -524,6 +532,9 @@ func NewServers(
 	}
 	grpcMiddleware = append(grpcMiddleware, grpcIdentityMiddleware)
 	grpcServer := kgrpc.NewServer(kgrpc.Address(config.GRPCAddr), kgrpc.Middleware(grpcMiddleware...))
+	if scriptProofVerifier != nil {
+		scriptdistributionv1.RegisterScriptExecutionServiceServer(grpcServer, &scriptExecutionService{query: scriptDistribution.query, verifier: scriptProofVerifier})
+	}
 	profilereviewv1.RegisterApplicationProfileReviewServer(grpcServer, profileReviewService)
 	if profileReviewQueryService != nil {
 		applicationprofilereviewqueryv1.RegisterApplicationProfileReviewQueryServiceServer(grpcServer, profileReviewQueryService)

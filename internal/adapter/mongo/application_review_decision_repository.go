@@ -236,7 +236,7 @@ func (repository *ApplicationReviewDecisionRepository) decideTransaction(
 		if err != nil {
 			return nil, err
 		}
-		if err := requireApprovedScriptScopeSources(ctx, repository.database, currentReview, true); err != nil {
+		if err := requireApprovedScriptScopeSources(ctx, repository.database, currentReview, true, decision.ApprovalValidation().ScopeValidation()...); err != nil {
 			return nil, err
 		}
 		decision, err = reviewdomain.NewApprovedDecision(decision.ReviewPolicyVersion(), decision.ConfirmedCheckIDs(), decision.Reason(),

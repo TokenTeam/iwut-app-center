@@ -67,7 +67,7 @@ func TestBRPUB002006PublicationExpectationAndRange(t *testing.T) {
 	}
 }
 func TestBRPUB004006007010CreateReplaceNoOpImmutable(t *testing.T) {
-	validation := PublicationValidation{19, "submit-v1"}
+	validation := PublicationValidation{ScopeCatalogRevision: 19, PreflightPolicyVersion: "submit-v1"}
 	c := candidate(t, nil)
 	r, e := c.PlaceInTest(pointer(publicationID), historyID, "admin", validation, at)
 	if e != nil {
@@ -114,12 +114,12 @@ func TestBRPUB007008InvalidAuditCannotCreateResult(t *testing.T) {
 		validation PublicationValidation
 		at         time.Time
 	}{
-		{"missing_publication", nil, historyID, "admin", PublicationValidation{1, "v1"}, at},
-		{"bad_history", pointer(publicationID), "invalid", "admin", PublicationValidation{1, "v1"}, at},
-		{"bad_scope", pointer(publicationID), historyID, "admin", PublicationValidation{0, "v1"}, at},
-		{"bad_policy", pointer(publicationID), historyID, "admin", PublicationValidation{1, "bad policy"}, at},
-		{"bad_admin", pointer(publicationID), historyID, "", PublicationValidation{1, "v1"}, at},
-		{"bad_time", pointer(publicationID), historyID, "admin", PublicationValidation{1, "v1"}, time.Time{}},
+		{"missing_publication", nil, historyID, "admin", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "v1"}, at},
+		{"bad_history", pointer(publicationID), "invalid", "admin", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "v1"}, at},
+		{"bad_scope", pointer(publicationID), historyID, "admin", PublicationValidation{ScopeCatalogRevision: 0, PreflightPolicyVersion: "v1"}, at},
+		{"bad_policy", pointer(publicationID), historyID, "admin", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "bad policy"}, at},
+		{"bad_admin", pointer(publicationID), historyID, "", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "v1"}, at},
+		{"bad_time", pointer(publicationID), historyID, "admin", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "v1"}, time.Time{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, e := candidate(t, nil).PlaceInTest(tc.id, tc.history, tc.admin, tc.validation, tc.at)
@@ -128,7 +128,7 @@ func TestBRPUB007008InvalidAuditCannotCreateResult(t *testing.T) {
 			}
 		})
 	}
-	if _, e := candidate(t, publication(t, math.MaxInt64, oldVersionID)).PlaceInTest(nil, historyID, "admin", PublicationValidation{1, "v1"}, at); !errors.Is(e, ErrInternal) {
+	if _, e := candidate(t, publication(t, math.MaxInt64, oldVersionID)).PlaceInTest(nil, historyID, "admin", PublicationValidation{ScopeCatalogRevision: 1, PreflightPolicyVersion: "v1"}, at); !errors.Is(e, ErrInternal) {
 		t.Fatal("revision overflow accepted")
 	}
 }

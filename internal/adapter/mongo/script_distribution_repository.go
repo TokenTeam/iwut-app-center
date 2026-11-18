@@ -107,7 +107,7 @@ func (r *ScriptDistributionRepository) applicationScriptsSnapshot(ctx context.Co
 	if err != nil {
 		return target, nil, err
 	}
-	scripts, err := applicationDistributedScripts(ctx, r.db, approved, false)
+	scripts, err := runtimeApplicationScripts(ctx, r.db, approved)
 	return target, scripts, err
 }
 
@@ -120,7 +120,9 @@ func (r *ScriptDistributionRepository) ResolveApplicationScriptManifest(ctx cont
 		}
 		result := domain.ApplicationScriptManifest{Target: target, Scripts: make([]domain.ScriptDescriptor, 0, len(scripts)), AsOf: request.ObservedAt}
 		for _, value := range scripts {
-			result.Scripts = append(result.Scripts, value.descriptor)
+			if !value.unavailable {
+				result.Scripts = append(result.Scripts, value.descriptor)
+			}
 		}
 		return result, result.Validate()
 	})
@@ -134,7 +136,7 @@ func (r *ScriptDistributionRepository) GetApplicationScriptContent(ctx context.C
 			return empty, err
 		}
 		for _, value := range scripts {
-			if value.descriptor.VersionID != version {
+			if value.unavailable || value.descriptor.VersionID != version {
 				continue
 			}
 			if value.descriptor.Digest != digest {

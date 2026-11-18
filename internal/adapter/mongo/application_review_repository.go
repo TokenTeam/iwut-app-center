@@ -73,11 +73,12 @@ func (repository *ApplicationReviewRepository) Submit(
 	scopeCatalogRevision reviewdomain.ScopeCatalogRevision,
 	preflightPolicyVersion reviewdomain.PreflightPolicyVersion,
 	submittedAt time.Time,
+	evidence ...shared.ScopeValidationItem,
 ) (*reviewdomain.ReviewSubmissionResult, error) {
 	if repository == nil || repository.database == nil {
 		return nil, fmt.Errorf("submit application review: MongoDB database is nil")
 	}
-	if candidate == nil || !reviewID.IsValid() || !expectedAdminID.IsValid() || scopeCatalogRevision < 1 ||
+	if candidate == nil || !reviewID.IsValid() || !expectedAdminID.IsValid() || scopeCatalogRevision < 1 && evidence == nil ||
 		submittedAt.IsZero() {
 		return nil, fmt.Errorf("submit application review: invalid repository input")
 	}
@@ -97,7 +98,7 @@ func (repository *ApplicationReviewRepository) Submit(
 	result, err := session.WithTransaction(ctx, func(transactionContext context.Context) (any, error) {
 		return repository.submitTransaction(
 			transactionContext, candidate, reviewID, expectedAdminID,
-			scopeCatalogRevision, preflightPolicyVersion, submittedAt.UTC(),
+			scopeCatalogRevision, preflightPolicyVersion, submittedAt.UTC(), evidence...,
 		)
 	}, transactionOptions)
 	if err != nil {
@@ -129,6 +130,7 @@ func (repository *ApplicationReviewRepository) submitTransaction(
 	scopeCatalogRevision reviewdomain.ScopeCatalogRevision,
 	preflightPolicyVersion reviewdomain.PreflightPolicyVersion,
 	submittedAt time.Time,
+	evidence ...shared.ScopeValidationItem,
 ) (*reviewdomain.ReviewSubmissionResult, error) {
 	if err := repository.lockAdministrator(ctx, candidate.ApplicationID(), expectedAdminID); err != nil {
 		return nil, err
@@ -164,7 +166,7 @@ func (repository *ApplicationReviewRepository) submitTransaction(
 		return nil, err
 	}
 	review, err := reviewdomain.NewPendingApplicationReview(
-		candidate, reviewID, attempt, scopeCatalogRevision, preflightPolicyVersion, expectedAdminID, submittedAt, policy.Version(),
+		candidate, reviewID, attempt, scopeCatalogRevision, preflightPolicyVersion, expectedAdminID, submittedAt, policy.Version(), evidence...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("create pending application review: %w", err)

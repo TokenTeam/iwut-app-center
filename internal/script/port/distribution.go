@@ -22,3 +22,18 @@ type ScriptDistributionRepository interface {
 	ResolveApplicationScriptManifest(context.Context, ApplicationScriptRequest) (domain.ApplicationScriptManifest, error)
 	GetApplicationScriptContent(context.Context, ApplicationScriptRequest, domain.VersionID, string) (domain.ApplicationScriptContent, error)
 }
+
+type ScriptExecutionAuthorization struct {
+	Target            domain.ApplicationScriptTarget
+	Subject           shared.AuthID
+	ClientID          string
+	ClientEpoch       int64
+	ProfileRevisionID string
+	Descriptor        domain.ScriptDescriptor
+	SourceRevision    int64
+	SourceDigest      string
+}
+
+type ScriptExecutionReader interface {
+	GetScriptExecutionContent(context.Context, ScriptExecutionAuthorization, time.Time) (domain.ApplicationScriptContent, error)
+}

@@ -6,48 +6,33 @@ import (
 
 	reviewdomain "iwut-app-center/internal/review/domain"
 	reviewport "iwut-app-center/internal/review/port"
+	"iwut-app-center/internal/shared"
 	versiondomain "iwut-app-center/internal/version/domain"
 	versionport "iwut-app-center/internal/version/port"
 )
 
-// ReviewScopeCatalog reuses the authoritative bounded cache while exposing the
-// review capability's narrow port. It does not introduce another catalog.
 type ReviewScopeCatalog struct {
-	cache *ScopeCatalogCache
 	items *GRPCDraftScopeCatalog
 }
 
-func NewReviewScopeCatalog(cache *ScopeCatalogCache, items *GRPCDraftScopeCatalog) *ReviewScopeCatalog {
-	return &ReviewScopeCatalog{cache: cache, items: items}
-}
-
-func (catalog *ReviewScopeCatalog) EnsureAllRequestable(
-	ctx context.Context,
-	scopes []reviewdomain.ScopeName,
-) (reviewdomain.ScopeCatalogRevision, error) {
-	if catalog == nil || catalog.cache == nil {
-		return 0, reviewport.ErrScopeCatalogUnavailable
-	}
-	values := make([]versiondomain.ScopeName, len(scopes))
-	for index, scope := range scopes {
-		values[index] = versiondomain.ScopeName(scope)
-	}
-	ordinary, err := catalog.items.validateScriptItems(ctx, values, false)
-	var revision versionport.ScopeCatalogRevision
-	if err == nil {
-		revision, err = catalog.cache.EnsureAllRequestable(ctx, ordinary)
-	}
-	if err != nil {
-		switch {
-		case errors.Is(err, versionport.ErrScopeNotRequestable):
-			return reviewdomain.ScopeCatalogRevision(revision), reviewport.ErrScopeNotRequestable
-		case errors.Is(err, versionport.ErrScopeCatalogUnavailable):
-			return 0, errors.Join(reviewport.ErrScopeCatalogUnavailable, err)
-		default:
-			return 0, err
-		}
-	}
-	return reviewdomain.ScopeCatalogRevision(revision), nil
+func NewReviewScopeCatalog(items *GRPCDraftScopeCatalog) *ReviewScopeCatalog {
+	return &ReviewScopeCatalog{items: items}
 }
 
 var _ reviewport.ScopeCatalog = (*ReviewScopeCatalog)(nil)
+
+func (catalog *ReviewScopeCatalog) ValidateScopeEvidence(ctx context.Context, scopes []reviewdomain.ScopeName) ([]shared.ScopeValidationItem, error) {
+	values := make([]versiondomain.ScopeName, len(scopes))
+	for i, scope := range scopes {
+		values[i] = versiondomain.ScopeName(scope)
+	}
+	items, err := catalog.items.validateItems(ctx, values, false)
+	switch {
+	case errors.Is(err, versionport.ErrScopeNotRequestable):
+		return nil, reviewport.ErrScopeNotRequestable
+	case errors.Is(err, versionport.ErrScopeCatalogUnavailable):
+		return nil, errors.Join(reviewport.ErrScopeCatalogUnavailable, err)
+	default:
+		return items, err
+	}
+}

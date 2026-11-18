@@ -142,7 +142,7 @@ func runtimeResource(runtime *domain.RuntimeConfiguration) *oauthclientv1.Runtim
 	bindings := make([]*scope.RuntimeScriptBinding, 0, len(runtime.ScriptBindings))
 	for _, b := range runtime.ScriptBindings {
 		bindings = append(bindings, &scope.RuntimeScriptBinding{ScopeName: b.ScopeName, VersionId: b.VersionID, ContentFormat: b.Format,
-			Digest: b.Digest, ByteLength: b.ByteLength, SourceRevision: b.SourceRevision, TargetDigest: b.TargetDigest,
+			Digest: b.Digest, ByteLength: b.ByteLength, SourceRevision: b.SourceRevision, TargetDigest: b.TargetDigest, Unavailable: b.Unavailable,
 			ResourceRef: &scope.ResourceRef{Resource: &scope.ResourceRef_ScriptResource{ScriptResource: &scope.ScriptResourceRef{ResourceId: b.ResourceID}}}})
 	}
 	return &oauthclientv1.RuntimeConfiguration{ScriptBindings: bindings, ClientId: runtime.ClientID.String(), ApplicationId: runtime.ApplicationID.String(), Type: clientTypeResource(runtime.Type), Channel: oauthChannelResource(runtime.Channel), RpcApiMajor: runtime.RPCAPIMajor, RegistrationRevision: runtime.RegistrationRevision, AuthorizationEpoch: runtime.AuthorizationEpoch, AdminAuthId: runtime.AdminAuthID.String(), VersionId: runtime.VersionID, PublicationRevision: runtime.PublicationRevision, RedirectUris: append([]string(nil), runtime.RedirectURIs...), RequiredScopes: append([]string(nil), runtime.RequiredScopes...), OptionalScopes: append([]string(nil), runtime.OptionalScopes...), Display: displayResource(runtime.Display), ObservedAt: timestamppb.New(runtime.ObservedAt), ValidUntil: timestamppb.New(runtime.ValidUntil)}

@@ -55,7 +55,7 @@ func (h *SetApprovedVersionInStableSlotHandler) Handle(ctx context.Context, iden
 	if h.scopeCatalog == nil || h.launchPolicy == nil || h.idGenerator == nil || h.clock == nil {
 		return nil, domain.NewInternalError(nil)
 	}
-	revision, err := h.scopeCatalog.EnsureAllRequestable(ctx, candidate.AllScopes())
+	evidence, err := h.scopeCatalog.ValidateScopeEvidence(ctx, candidate.AllScopes())
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):
@@ -77,8 +77,8 @@ func (h *SetApprovedVersionInStableSlotHandler) Handle(ctx context.Context, iden
 			return nil, domain.NewInternalError(err)
 		}
 	}
-	validation := domain.PublicationValidation{ScopeCatalogRevision: revision, PreflightPolicyVersion: policy}
-	if !validation.Valid() {
+	validation := domain.PublicationValidation{ScopeValidation: evidence, PreflightPolicyVersion: policy}
+	if !validation.Valid() || !shared.ScopeValidationMatches(evidence, candidate.AllScopes(), false) {
 		return nil, domain.NewInternalError(nil)
 	}
 	var publicationID *domain.ApplicationPublicationID

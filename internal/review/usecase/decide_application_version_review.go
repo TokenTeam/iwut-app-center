@@ -201,7 +201,7 @@ func (handler *DecideApplicationVersionReviewHandler) Handle(
 		return nil, domain.NewInternalError(err)
 	}
 
-	scopeCatalogRevision, err := handler.scopeCatalog.EnsureAllRequestable(ctx, candidate.AllScopes())
+	scopeEvidence, err := handler.scopeCatalog.ValidateScopeEvidence(ctx, candidate.AllScopes())
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):
@@ -211,9 +211,6 @@ func (handler *DecideApplicationVersionReviewHandler) Handle(
 		default:
 			return nil, domain.NewInternalError(err)
 		}
-	}
-	if scopeCatalogRevision < 1 {
-		return nil, domain.NewInternalError(nil)
 	}
 	preflightPolicyVersion, err := handler.launchPolicy.Inspect(ctx, snapshot.LaunchURL())
 	if err != nil {
@@ -229,7 +226,10 @@ func (handler *DecideApplicationVersionReviewHandler) Handle(
 	if _, err := domain.NewPreflightPolicyVersion(preflightPolicyVersion.String()); err != nil {
 		return nil, domain.NewInternalError(err)
 	}
-	approvalValidation, err := domain.NewApprovalValidation(scopeCatalogRevision, preflightPolicyVersion)
+	if !shared.ScopeValidationMatches(scopeEvidence, candidate.AllScopes(), false) {
+		return nil, domain.NewInternalError(nil)
+	}
+	approvalValidation, err := domain.NewApprovalValidation(0, preflightPolicyVersion, scopeEvidence...)
 	if err != nil {
 		return nil, domain.NewInternalError(err)
 	}

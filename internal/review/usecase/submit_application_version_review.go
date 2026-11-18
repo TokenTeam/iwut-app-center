@@ -92,7 +92,7 @@ func (handler *SubmitApplicationVersionReviewHandler) Handle(
 	scopes := slices.DeleteFunc(candidate.AllScopes(), func(name domain.ScopeName) bool {
 		return strings.HasPrefix(string(name), "script.")
 	})
-	scopeCatalogRevision, err := handler.scopeCatalog.EnsureAllRequestable(ctx, scopes)
+	evidence, err := handler.scopeCatalog.ValidateScopeEvidence(ctx, scopes)
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):
@@ -103,9 +103,16 @@ func (handler *SubmitApplicationVersionReviewHandler) Handle(
 			return nil, domain.NewInternalError(err)
 		}
 	}
-	if scopeCatalogRevision < 1 {
+	if !shared.ScopeValidationMatches(evidence, scopes, false) {
 		return nil, domain.NewInternalError(nil)
 	}
+
+	for _, name := range candidate.AllScopes() {
+		if strings.HasPrefix(string(name), "script.") {
+			evidence = append(evidence, shared.ScopeValidationItem{Name: string(name), LocalScriptProof: true})
+		}
+	}
+	slices.SortFunc(evidence, func(a, b shared.ScopeValidationItem) int { return strings.Compare(a.Name, b.Name) })
 
 	snapshot := candidate.Snapshot()
 	preflightPolicyVersion, err := handler.launchPolicy.Inspect(ctx, snapshot.LaunchURL())
@@ -133,7 +140,7 @@ func (handler *SubmitApplicationVersionReviewHandler) Handle(
 	}
 
 	result, err := handler.repository.Submit(
-		ctx, candidate, reviewID, identity.AuthID, scopeCatalogRevision, preflightPolicyVersion, submittedAt,
+		ctx, candidate, reviewID, identity.AuthID, 0, preflightPolicyVersion, submittedAt, evidence...,
 	)
 	if err != nil {
 		return nil, mapRepositoryError(err)

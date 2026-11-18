@@ -99,22 +99,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 	managementQuery := usecase2.NewManagementQuery(applicationVersionManagementRepository)
 	abandonApplicationVersionDraftHandler := usecase2.NewAbandonApplicationVersionDraftHandler(applicationVersionUUIDv7Generator, systemClock, applicationVersionRepository)
 	applicationVersionService := transport.NewApplicationVersionServiceWithQueryAndAbandonment(createApplicationVersionHandler, updateDraftApplicationVersionHandler, managementQuery, abandonApplicationVersionDraftHandler)
-	grpcScopeCatalogSnapshotSource, err := auth.NewGRPCScopeCatalogSnapshotSource(clientConn)
-	if err != nil {
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return nil, nil, err
-	}
-	duration := provideScopeCatalogCacheTTL(configuration)
-	scopeCatalogCache, err := auth.NewScopeCatalogCache(grpcScopeCatalogSnapshotSource, systemClock, duration)
-	if err != nil {
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return nil, nil, err
-	}
-	reviewScopeCatalog := auth.NewReviewScopeCatalog(scopeCatalogCache, grpcDraftScopeCatalog)
+	reviewScopeCatalog := auth.NewReviewScopeCatalog(grpcDraftScopeCatalog)
 	launchURLSubmissionPolicy := preflight.NewLaunchURLSubmissionPolicy(resolver)
 	applicationReviewUUIDv7Generator := generator.NewApplicationReviewUUIDv7Generator()
 	applicationReviewRepository := mongo.NewApplicationReviewRepository(database)
@@ -142,7 +127,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 	applicationReviewQueryRepository := mongo.NewApplicationReviewQueryRepository(database)
 	reviewQuery := usecase3.NewReviewQuery(applicationReviewQueryRepository)
 	applicationReviewQueryService := transport.NewApplicationReviewQueryService(reviewQuery)
-	publicationScopeCatalog := auth.NewPublicationScopeCatalog(scopeCatalogCache, grpcDraftScopeCatalog)
+	publicationScopeCatalog := auth.NewPublicationScopeCatalog(grpcDraftScopeCatalog)
 	publicationLaunchURLSubmissionPolicy := preflight.NewPublicationLaunchURLSubmissionPolicy(launchURLSubmissionPolicy)
 	publicationUUIDv7Generator := generator.NewPublicationUUIDv7Generator()
 	applicationPublicationRepository := mongo.NewApplicationPublicationRepository(database)

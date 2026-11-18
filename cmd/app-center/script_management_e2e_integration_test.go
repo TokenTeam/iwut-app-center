@@ -32,6 +32,7 @@ import (
 	memberv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/tester_membership"
 	developerstatusv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/developer_status"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -336,6 +337,12 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	if err != nil || len(submittedApp.GetReview().GetSnapshot().GetScriptDependencies()) != 1 {
 		t.Fatal("app review did not freeze script reference", err)
 	}
+	submissionEvidence := submittedApp.GetReview().GetScopeValidation()
+	items := submissionEvidence.GetItems()
+	if len(items) != 2 || items[0].GetName() != "profile.basic" || items[0].GetRevision() < 1 ||
+		items[1].GetName() != "script."+resource.GetResourceId() || !items[1].GetLocalScriptProof() || items[1].Revision != nil {
+		t.Fatalf("unexpected submission Scope evidence: %v", submissionEvidence)
+	}
 	appReviewer := e2eSignReviewerIdentity(t, key, "app-reviewer", "app.version.review")
 	appVersionPath := appPath + "/versions/" + created.GetVersionId()
 	appReviewPath := appVersionPath + "/reviews/" + submittedApp.GetReview().GetReviewId()
@@ -351,6 +358,9 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	}
 	var appReviewDetail appreviewqueryv1.ApplicationVersionReviewDetail
 	httpCall(http.MethodGet, appReviewPath, appReviewer, nil, http.StatusOK, &appReviewDetail)
+	if !proto.Equal(appReviewDetail.GetReview().GetScopeValidation(), submissionEvidence) {
+		t.Fatal("review query changed stored submission evidence")
+	}
 	dependencies := appReviewDetail.GetReview().GetSnapshot().GetScriptDependencies()
 	if len(dependencies) != 1 || dependencies[0].GetState() != "SUBMITTED" {
 		t.Fatal("app review detail lacks current script dependency state")
@@ -394,6 +404,16 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	approvedApp, err := appReviewClient.DecideApplicationVersionReview(appReviewerContext, appApprove)
 	if err != nil || approvedApp.GetReview().GetStatus() != "APPROVED" || len(approvedApp.GetReview().GetDecision().GetApprovalValidation().GetScriptApprovals()) != 1 {
 		t.Fatal("real script approval did not unblock application", err)
+	}
+	approvalEvidence := approvedApp.GetReview().GetDecision().GetApprovalValidation().GetScopeValidation()
+	items = approvalEvidence.GetItems()
+	if len(items) != 2 || items[1].GetLocalScriptProof() || items[1].GetRevision() < 1 ||
+		items[1].GetSourceRevision() < 1 || items[1].GetAvailable() {
+		t.Fatalf("approval lost exact source or demanded publication readiness: %v", approvalEvidence)
+	}
+	httpCall(http.MethodGet, appReviewPath, appReviewer, nil, http.StatusOK, &appReviewDetail)
+	if !proto.Equal(appReviewDetail.GetReview().GetDecision().GetApprovalValidation().GetScopeValidation(), approvalEvidence) {
+		t.Fatal("review query changed stored approval evidence")
 	}
 	profileReviewer := e2eSignReviewerIdentity(t, key, "script-profile-reviewer", "app.profile.review")
 	e2eApproveApplicationProfile(t, ctx, connection, application.GetId(), developer, profileReviewer)
@@ -562,6 +582,27 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	if err != nil {
 		t.Fatal("published script failed to unblock App publication", err)
 	}
+	publicationEvidence := placed.GetHistory().GetScopeValidation().GetItems()
+	if len(publicationEvidence) != 2 || !publicationEvidence[1].GetAvailable() ||
+		publicationEvidence[1].GetSourceRevision() <= items[1].GetSourceRevision() {
+		t.Fatalf("publication missed current source evidence: %v", publicationEvidence)
+	}
+	var persisted struct {
+		Items []struct {
+			Name           string `bson:"name"`
+			Revision       int64  `bson:"revision"`
+			SourceRevision int64  `bson:"sourceRevision"`
+		} `bson:"scopeValidation"`
+	}
+	err = database.Collection("application_publication_history").FindOne(ctx, bson.M{"historyId": placed.GetHistory().GetHistoryId()}).Decode(&persisted)
+	if err != nil || len(persisted.Items) != len(publicationEvidence) {
+		t.Fatalf("publication Scope evidence was not persisted: %v", err)
+	}
+	for i, item := range publicationEvidence {
+		if persisted.Items[i].Name != item.GetName() || persisted.Items[i].Revision != item.GetRevision() || persisted.Items[i].SourceRevision != item.GetSourceRevision() {
+			t.Fatalf("publication Scope evidence item %d drifted from response", i)
+		}
+	}
 	links := linkv1.NewTesterJoinLinkClient(connection)
 	joinLink, err := links.CreateOrRotateTesterJoinLink(developerContext, &linkv1.CreateOrRotateTesterJoinLinkRequest{ApplicationId: application.GetId(), Command: &linkv1.CreateOrRotateTesterJoinLinkCommand{}})
 	if err != nil {
@@ -608,6 +649,11 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	if _, err := distribution.GetApplicationScriptContent(ordinaryContext, bodyRequest); status.Code(err) != codes.NotFound {
 		t.Fatal("old manifest bypassed current gate", err)
 	}
+	manifest, err = distribution.ResolveApplicationScriptManifest(ordinaryContext, manifestRequest)
+	if err != nil || manifest.GetApplicationVersionId() != created.GetVersionId() || len(manifest.GetScripts()) != 0 {
+		t.Fatal("paused optional disabled or replaced the application target", err)
+	}
+
 	if _, err := appPublications.ClearTestSlot(developerContext, &apppubv1.ClearTestSlotRequest{ApplicationId: application.GetId(), RpcApiMajor: 1, ExpectedPublicationRevision: placed.GetPublication().GetRevision()}); err != nil {
 		t.Fatal("paused script prevented clear", err)
 	}

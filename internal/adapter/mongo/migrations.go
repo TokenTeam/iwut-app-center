@@ -108,6 +108,7 @@ func (migrator *Migrator) Migrate(ctx context.Context) error {
 		{id: managementActivityMigrationID, apply: migrator.applyManagementActivityMigration},
 		{id: scriptAuthoringMigrationID, apply: migrator.applyScriptAuthoringMigration},
 		{id: scriptScopeSourceMigrationID, apply: migrator.applyScriptScopeSourceMigration},
+		{id: scopeValidationMigrationID, apply: migrator.applyScopeValidationMigration},
 	}
 	for _, migration := range migrations {
 		if err := migrator.applyMigration(ctx, migration.id, migration.apply); err != nil {

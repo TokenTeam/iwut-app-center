@@ -20,7 +20,6 @@ import (
 	profiledomain "iwut-app-center/internal/profile/domain"
 	profileport "iwut-app-center/internal/profile/port"
 	reviewdomain "iwut-app-center/internal/review/domain"
-	script "iwut-app-center/internal/script/domain"
 	"iwut-app-center/internal/shared"
 )
 
@@ -160,49 +159,54 @@ func (r *OAuthProviderRepository) ResolveAuthorizationContext(ctx context.Contex
 		if !runtime.Version().Equal(expectedVersion) {
 			return nil, oauthport.ErrRuntimeVersionChanged
 		}
-		if channel == oauthdomain.ChannelStable {
-			context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, "")
-			if createErr != nil {
-				return nil, oauthport.ErrStateInconsistent
-			}
-			return context, nil
-		}
-		if channel == oauthdomain.ChannelGrey {
-			matched, matchErr := r.greyCohortMatches(tx, runtime.ApplicationID, major, runtime.VersionID, authID)
-			if matchErr != nil {
-				return nil, matchErr
-			}
-			if !matched {
-				return nil, oauthport.ErrRuntimeUnavailable
-			}
-			context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, "")
-			if createErr != nil {
-				return nil, oauthport.ErrStateInconsistent
-			}
-			return context, nil
-		}
-		var membership applicationTesterMembershipDocument
-		err = r.database.Collection(applicationTesterMembershipsCollectionName).FindOne(tx, bson.M{"applicationId": runtime.ApplicationID.String(), "testerAuthId": authID.String(), "status": "ACTIVE"}).Decode(&membership)
-		if errors.Is(err, drivermongo.ErrNoDocuments) {
-			return nil, oauthport.ErrRuntimeUnavailable
-		}
-		if err != nil {
-			return nil, err
-		}
-		restored, restoreErr := testerMembershipFromDocument(membership)
-		if restoreErr != nil || restored.ApplicationID() != runtime.ApplicationID || restored.TesterAuthID() != authID {
-			return nil, oauthport.ErrStateInconsistent
-		}
-		context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, restored.MembershipID().String())
-		if createErr != nil {
-			return nil, oauthport.ErrStateInconsistent
-		}
-		return context, nil
+		return r.authorizeRuntimeSubject(tx, runtime, authID)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return result.(*oauthdomain.AuthorizationContext), nil
+}
+
+func (r *OAuthProviderRepository) authorizeRuntimeSubject(tx context.Context, runtime *oauthdomain.RuntimeConfiguration, authID shared.AuthID) (*oauthdomain.AuthorizationContext, error) {
+	channel, major := runtime.Channel, runtime.RPCAPIMajor
+	if channel == oauthdomain.ChannelStable {
+		context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, "")
+		if createErr != nil {
+			return nil, oauthport.ErrStateInconsistent
+		}
+		return context, nil
+	}
+	if channel == oauthdomain.ChannelGrey {
+		matched, matchErr := r.greyCohortMatches(tx, runtime.ApplicationID, major, runtime.VersionID, authID)
+		if matchErr != nil {
+			return nil, matchErr
+		}
+		if !matched {
+			return nil, oauthport.ErrRuntimeUnavailable
+		}
+		context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, "")
+		if createErr != nil {
+			return nil, oauthport.ErrStateInconsistent
+		}
+		return context, nil
+	}
+	var membership applicationTesterMembershipDocument
+	err := r.database.Collection(applicationTesterMembershipsCollectionName).FindOne(tx, bson.M{"applicationId": runtime.ApplicationID.String(), "testerAuthId": authID.String(), "status": "ACTIVE"}).Decode(&membership)
+	if errors.Is(err, drivermongo.ErrNoDocuments) {
+		return nil, oauthport.ErrRuntimeUnavailable
+	}
+	if err != nil {
+		return nil, err
+	}
+	restored, restoreErr := testerMembershipFromDocument(membership)
+	if restoreErr != nil || restored.ApplicationID() != runtime.ApplicationID || restored.TesterAuthID() != authID {
+		return nil, oauthport.ErrStateInconsistent
+	}
+	context, createErr := oauthdomain.NewAuthorizationContext(runtime, authID, restored.MembershipID().String())
+	if createErr != nil {
+		return nil, oauthport.ErrStateInconsistent
+	}
+	return context, nil
 }
 
 func (r *OAuthProviderRepository) resolveRuntimeSnapshot(ctx context.Context, clientID oauthdomain.ClientID, channel oauthdomain.Channel, major int32, expected int64, observedAt time.Time) (*oauthdomain.RuntimeConfiguration, error) {
@@ -263,7 +267,7 @@ func (r *OAuthProviderRepository) resolveRuntimeSnapshot(ctx context.Context, cl
 	approved, err := loadApplicationScriptReview(ctx, r.database, configuration.ApplicationID.String(), *versionID)
 	var scripts []distributedScript
 	if err == nil {
-		scripts, err = applicationDistributedScripts(ctx, r.database, approved, false)
+		scripts, err = runtimeApplicationScripts(ctx, r.database, approved)
 	}
 	if err != nil {
 		return nil, mapRuntimeScriptError(err, oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
@@ -284,16 +288,9 @@ func (r *OAuthProviderRepository) resolveRuntimeSnapshot(ctx context.Context, cl
 		if !bound[name] {
 			continue
 		}
-		source, err := confirmedScriptScope(ctx, r.database, descriptor)
-		if err != nil {
-			return nil, mapRuntimeScriptError(scriptDistributionError(err), oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
-		}
-		if !source.Target.SourceAvailable {
-			return nil, mapRuntimeScriptError(script.ErrScriptContentUnavailable, oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
-		}
 		runtime.ScriptBindings = append(runtime.ScriptBindings, oauthdomain.RuntimeScriptBinding{ScopeName: name, ResourceID: string(descriptor.ResourceID),
 			VersionID: string(descriptor.VersionID), Format: descriptor.Format, Digest: descriptor.Digest, ByteLength: descriptor.ByteLength,
-			SourceRevision: source.ConfirmedRevision, TargetDigest: source.ConfirmedDigest})
+			SourceRevision: distributed.source.ConfirmedRevision, TargetDigest: distributed.source.ConfirmedDigest, Unavailable: distributed.unavailable})
 		delete(bound, name)
 	}
 	if len(bound) != 0 {

@@ -10,7 +10,7 @@ func TestBRPUB014015StableSetClearAndEmptyPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := candidate.SetStable(pointer(publicationID), historyID, "admin", PublicationValidation{19, "submit-v1"}, at)
+	set, err := candidate.SetStable(pointer(publicationID), historyID, "admin", PublicationValidation{ScopeCatalogRevision: 19, PreflightPolicyVersion: "submit-v1"}, at)
 	if err != nil {
 		t.Fatal(err)
 	}

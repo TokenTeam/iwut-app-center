@@ -36,7 +36,7 @@ type UUIDv7Generator interface{ NewUUIDv7() (string, error) }
 type Clock interface{ Now() time.Time }
 type RandomBytes interface{ Read([]byte) (int, error) }
 type ScopeCatalog interface {
-	EnsureAllRequestable(context.Context, []domain.ScopeName) (domain.ScopeCatalogRevision, error)
+	ValidateScopeEvidence(context.Context, []domain.ScopeName) ([]shared.ScopeValidationItem, error)
 }
 type LaunchURLSubmissionPolicy interface {
 	Inspect(context.Context, domain.LaunchURL) (domain.PreflightPolicyVersion, error)

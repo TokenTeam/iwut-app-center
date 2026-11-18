@@ -281,7 +281,7 @@ func TestDecideApplicationVersionReview_BR_REV_014_018_ApproveRevalidatesAndPers
 		t.Fatalf("decidedBy/decidedAt = (%s, %v)", repository.decidedDecision.DecidedBy(), repository.decidedDecision.DecidedAt())
 	}
 	validation := repository.decidedDecision.ApprovalValidation()
-	if validation == nil || validation.ScopeCatalogRevision() != 41 || validation.PreflightPolicyVersion() != "public-https.v2" {
+	if validation == nil || len(validation.ScopeValidation()) != 2 || validation.ScopeValidation()[0].Revision != 41 || validation.PreflightPolicyVersion() != "public-https.v2" {
 		t.Fatalf("approval validation = %#v", validation)
 	}
 	if result.Review().Status() != domain.ReviewStatusApproved || result.Version().Revision() != 9 ||

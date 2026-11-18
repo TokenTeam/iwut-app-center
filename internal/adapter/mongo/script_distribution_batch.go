@@ -233,12 +233,16 @@ func prepareApplicationScriptGates(ctx context.Context, db *dm.Database, reviews
 				unavailable = script.ErrDistributionStateInconsistent
 				break
 			}
-			if loaded.err != nil {
-				if !errors.Is(loaded.err, script.ErrScriptContentUnavailable) {
-					unavailable = loaded.err
+			err := loaded.err
+			if declaresScriptScope(review, fact.ResourceID) && (err == nil ||
+				errors.Is(err, script.ErrScriptContentUnavailable) && loaded.value.gate.State == script.DistributionSuspended) {
+				err = applyScriptRuntimeAvailability(ctx, db, review, &loaded.value, true)
+			}
+			if err != nil {
+				unavailable = err
+				if !errors.Is(err, script.ErrScriptContentUnavailable) {
 					break
 				}
-				unavailable = loaded.err
 			}
 		}
 		result[id] = unavailable

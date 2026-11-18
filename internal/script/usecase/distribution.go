@@ -147,3 +147,26 @@ func (h *ScriptDistribution) GetApplicationContent(ctx context.Context, identity
 	}
 	return result, nil
 }
+
+// ReadExecutionContent consumes a verified, exact App execution authorization.
+func (h *ScriptDistribution) ReadExecutionContent(ctx context.Context, authorization port.ScriptExecutionAuthorization) (domain.ApplicationScriptContent, error) {
+	var empty domain.ApplicationScriptContent
+	reader, ok := h.repo.(port.ScriptExecutionReader)
+	if !ok {
+		return empty, domain.ErrDistributionUnavailable
+	}
+	if authorization.Target.Validate() != nil || authorization.Descriptor.Validate() != nil ||
+		!authorization.Subject.IsValid() || !shared.IsUUIDv7(authorization.ClientID) ||
+		!shared.IsUUIDv7(authorization.ProfileRevisionID) || authorization.ClientEpoch < 1 ||
+		authorization.SourceRevision < 1 || !shared.ValidScriptDigest(authorization.SourceDigest) {
+		return empty, domain.ErrScriptContentUnavailable
+	}
+	result, err := reader.GetScriptExecutionContent(ctx, authorization, h.clock.Now().UTC())
+	if err != nil {
+		return empty, distributionFailure(err)
+	}
+	if result.Target != authorization.Target || result.Content.Descriptor != authorization.Descriptor || result.Content.Validate() != nil {
+		return empty, domain.ErrDistributionStateInconsistent
+	}
+	return result, nil
+}

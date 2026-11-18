@@ -60,6 +60,9 @@ func identityMiddleware(verifier *IdentityVerifier) middleware.Middleware {
 			operation := ""
 			if transporter, ok := transport.FromServerContext(ctx); ok {
 				operation = transporter.Operation()
+				if operation == scriptExecutionOperation {
+					return handler(ctx, request)
+				}
 				if operation == applicationmanagementv1.OperationApplicationManagementQueryServiceListMyApplications || operation == applicationmanagementv1.OperationApplicationManagementQueryServiceGetMyApplication {
 					transporter.ReplyHeader().Set("Cache-Control", "private, no-store")
 				}

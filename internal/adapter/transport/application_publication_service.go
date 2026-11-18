@@ -319,10 +319,7 @@ func publicationResources(result *publicationdomain.PlaceInTestResult) (*publica
 			text := value.String()
 			historyResource.ApprovedReviewId = &text
 		}
-		if value := h.ScopeCatalogRevisionPtr(); value != nil {
-			revision := value.Int64()
-			historyResource.ScopeCatalogRevision = &revision
-		}
+		historyResource.ScopeValidation = scopeValidationResponse(h.ScopeValidation())
 		if value := h.PreflightPolicyVersionPtr(); value != nil {
 			text := value.String()
 			historyResource.PreflightPolicyVersion = &text

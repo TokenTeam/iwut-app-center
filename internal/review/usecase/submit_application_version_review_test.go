@@ -19,21 +19,21 @@ const (
 )
 
 type fakeRepository struct {
-	events                   *[]string
-	candidate                *domain.SubmissionCandidate
-	loadErr                  error
-	submitErr                error
-	loadCalls                int
-	submitCalls              int
-	loadedApplicationID      shared.ApplicationID
-	loadedVersionID          domain.ApplicationVersionID
-	loadedAdminID            shared.AuthID
-	loadedRevision           int64
-	submittedReviewID        domain.ApplicationReviewID
-	submittedAdminID         shared.AuthID
-	submittedCatalogRevision domain.ScopeCatalogRevision
-	submittedPolicyVersion   domain.PreflightPolicyVersion
-	submittedAt              time.Time
+	events                 *[]string
+	candidate              *domain.SubmissionCandidate
+	loadErr                error
+	submitErr              error
+	loadCalls              int
+	submitCalls            int
+	loadedApplicationID    shared.ApplicationID
+	loadedVersionID        domain.ApplicationVersionID
+	loadedAdminID          shared.AuthID
+	loadedRevision         int64
+	submittedReviewID      domain.ApplicationReviewID
+	submittedAdminID       shared.AuthID
+	submittedEvidence      []shared.ScopeValidationItem
+	submittedPolicyVersion domain.PreflightPolicyVersion
+	submittedAt            time.Time
 }
 
 func (fake *fakeRepository) LoadSubmissionCandidate(_ context.Context, applicationID shared.ApplicationID, versionID domain.ApplicationVersionID, adminID shared.AuthID, revision int64) (*domain.SubmissionCandidate, error) {
@@ -46,16 +46,16 @@ func (fake *fakeRepository) LoadSubmissionCandidate(_ context.Context, applicati
 	return fake.candidate, nil
 }
 
-func (fake *fakeRepository) Submit(_ context.Context, candidate *domain.SubmissionCandidate, id domain.ApplicationReviewID, adminID shared.AuthID, catalogRevision domain.ScopeCatalogRevision, policyVersion domain.PreflightPolicyVersion, submittedAt time.Time) (*domain.ReviewSubmissionResult, error) {
+func (fake *fakeRepository) Submit(_ context.Context, candidate *domain.SubmissionCandidate, id domain.ApplicationReviewID, adminID shared.AuthID, catalogRevision domain.ScopeCatalogRevision, policyVersion domain.PreflightPolicyVersion, submittedAt time.Time, evidence ...shared.ScopeValidationItem) (*domain.ReviewSubmissionResult, error) {
 	fake.submitCalls++
 	fake.submittedReviewID, fake.submittedAdminID = id, adminID
-	fake.submittedCatalogRevision, fake.submittedPolicyVersion, fake.submittedAt = catalogRevision, policyVersion, submittedAt
+	fake.submittedEvidence, fake.submittedPolicyVersion, fake.submittedAt = evidence, policyVersion, submittedAt
 	appendEvent(fake.events, "submit")
 	if fake.submitErr != nil {
 		return nil, fake.submitErr
 	}
 	attempt, _ := domain.NewReviewAttempt(1)
-	review, _ := domain.NewPendingApplicationReview(candidate, id, attempt, catalogRevision, policyVersion, adminID, submittedAt, domain.ReviewPolicyVersion("review.v1"))
+	review, _ := domain.NewPendingApplicationReview(candidate, id, attempt, catalogRevision, policyVersion, adminID, submittedAt, domain.ReviewPolicyVersion("review.v1"), evidence...)
 	version, _ := domain.NewSubmittedApplicationVersion(candidate, adminID, submittedAt)
 	return domain.NewReviewSubmissionResult(review, version)
 }
@@ -68,11 +68,15 @@ type fakeCatalog struct {
 	scopes   []domain.ScopeName
 }
 
-func (fake *fakeCatalog) EnsureAllRequestable(_ context.Context, scopes []domain.ScopeName) (domain.ScopeCatalogRevision, error) {
+func (fake *fakeCatalog) ValidateScopeEvidence(_ context.Context, scopes []domain.ScopeName) ([]shared.ScopeValidationItem, error) {
 	fake.calls++
 	fake.scopes = append([]domain.ScopeName{}, scopes...)
 	appendEvent(fake.events, "scopes")
-	return fake.revision, fake.err
+	items := make([]shared.ScopeValidationItem, 0, len(scopes))
+	for _, name := range scopes {
+		items = append(items, shared.ScopeValidationItem{Name: string(name), Revision: int64(fake.revision), Requestable: true, Available: true})
+	}
+	return items, fake.err
 }
 
 type fakePolicy struct {
@@ -160,7 +164,7 @@ func TestSubmitApplicationVersionReview_BR_REV_001_003_004_005_006_007_009_Succe
 	if policy.launchURL != "https://example.edu/app" {
 		t.Fatalf("inspected launch URL = %q", policy.launchURL)
 	}
-	if repository.submittedReviewID != reviewID || repository.submittedCatalogRevision != 31 || repository.submittedPolicyVersion != "public-https.v1" || repository.submittedAdminID != "auth-1" {
+	if repository.submittedReviewID != reviewID || len(repository.submittedEvidence) != 2 || repository.submittedEvidence[0].Revision != 31 || repository.submittedPolicyVersion != "public-https.v1" || repository.submittedAdminID != "auth-1" {
 		t.Fatal("final submit did not receive external validation and system identity facts")
 	}
 	if !repository.submittedAt.Equal(now) || repository.submittedAt.Location() != time.UTC {

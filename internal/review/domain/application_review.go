@@ -262,6 +262,7 @@ type ApplicationReview struct {
 	sourceVersionRevision  int64
 	snapshot               ApplicationVersionReviewSnapshot
 	scopeCatalogRevision   ScopeCatalogRevision
+	scopeEvidence          []shared.ScopeValidationItem
 	preflightPolicyVersion PreflightPolicyVersion
 	policyVersion          ReviewPolicyVersion
 	submittedBy            shared.AuthID
@@ -311,8 +312,9 @@ func NewPendingApplicationReview(
 	submittedBy shared.AuthID,
 	submittedAt time.Time,
 	policyVersion ReviewPolicyVersion,
+	evidence ...shared.ScopeValidationItem,
 ) (*ApplicationReview, error) {
-	if candidate == nil || !reviewID.IsValid() || attempt < 1 || scopeCatalogRevision < 1 ||
+	if candidate == nil || !reviewID.IsValid() || attempt < 1 || !validReviewScopeEvidence(scopeCatalogRevision, evidence, candidate.AllScopes()) ||
 		!policyVersionPattern.MatchString(preflightPolicyVersion.String()) || !policyVersionPattern.MatchString(policyVersion.String()) || !submittedBy.IsValid() || submittedAt.IsZero() {
 		return nil, NewInternalError(nil)
 	}
@@ -324,6 +326,7 @@ func NewPendingApplicationReview(
 		sourceVersionRevision:  candidate.Revision(),
 		snapshot:               candidate.Snapshot(),
 		scopeCatalogRevision:   scopeCatalogRevision,
+		scopeEvidence:          slices.Clone(evidence),
 		preflightPolicyVersion: preflightPolicyVersion,
 		policyVersion:          policyVersion,
 		submittedBy:            submittedBy,
@@ -349,9 +352,10 @@ func RestoreApplicationReview(
 	decision *ApplicationReviewDecision,
 	draftRestoration *ApplicationReviewDraftRestoration,
 	policyVersion ReviewPolicyVersion,
+	evidence ...shared.ScopeValidationItem,
 ) (*ApplicationReview, error) {
 	if !reviewID.IsValid() || !applicationID.IsValid() || !versionID.IsValid() || attempt < 1 ||
-		sourceVersionRevision < 1 || scopeCatalogRevision < 1 ||
+		sourceVersionRevision < 1 || !validReviewScopeEvidence(scopeCatalogRevision, evidence, append(snapshot.RequiredScopes(), snapshot.OptionalScopes()...)) ||
 		!policyVersionPattern.MatchString(preflightPolicyVersion.String()) || !policyVersionPattern.MatchString(policyVersion.String()) || !submittedBy.IsValid() ||
 		submittedAt.IsZero() || !status.valid() {
 		return nil, NewInternalError(nil)
@@ -363,6 +367,11 @@ func RestoreApplicationReview(
 	} else if decision == nil || decision.Outcome() != ReviewDecision(status) || decision.ReviewPolicyVersion() != policyVersion {
 		return nil, NewInternalError(nil)
 	}
+	if decision != nil && decision.approvalValidation != nil && decision.approvalValidation.scopeEvidence != nil &&
+		!shared.ScopeValidationMatches(decision.approvalValidation.scopeEvidence, append(snapshot.RequiredScopes(), snapshot.OptionalScopes()...), false) {
+		return nil, NewInternalError(nil)
+	}
+
 	if draftRestoration != nil && status != ReviewStatusRejected {
 		return nil, NewInternalError(nil)
 	}
@@ -374,6 +383,7 @@ func RestoreApplicationReview(
 		sourceVersionRevision:  sourceVersionRevision,
 		snapshot:               snapshot,
 		scopeCatalogRevision:   scopeCatalogRevision,
+		scopeEvidence:          slices.Clone(evidence),
 		preflightPolicyVersion: preflightPolicyVersion,
 		policyVersion:          policyVersion,
 		submittedBy:            submittedBy,
@@ -439,6 +449,17 @@ func (review *ApplicationReview) Snapshot() ApplicationVersionReviewSnapshot {
 	copy.oauthRedirects = review.snapshot.OAuthRedirects()
 	return copy
 }
+func validReviewScopeEvidence(revision ScopeCatalogRevision, evidence []shared.ScopeValidationItem, scopes []ScopeName) bool {
+	if evidence == nil {
+		return revision > 0
+	}
+	return revision == 0 && shared.ScopeValidationMatches(evidence, scopes, true)
+}
+
+func (review *ApplicationReview) ScopeValidation() []shared.ScopeValidationItem {
+	return slices.Clone(review.scopeEvidence)
+}
+
 func (review *ApplicationReview) ScopeCatalogRevision() ScopeCatalogRevision {
 	return review.scopeCatalogRevision
 }

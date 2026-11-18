@@ -461,6 +461,7 @@ func expectedIntegrationMigrationIDs() []string {
 		managementActivityMigrationID,
 		scriptAuthoringMigrationID,
 		scriptScopeSourceMigrationID,
+		scopeValidationMigrationID,
 	}
 }
 
@@ -528,6 +529,7 @@ func TestMigratorIntegration_FreshMatchesSequentialUpgrade(t *testing.T) {
 		{id: managementActivityMigrationID, apply: sequential.applyManagementActivityMigration},
 		{id: scriptAuthoringMigrationID, apply: sequential.applyScriptAuthoringMigration},
 		{id: scriptScopeSourceMigrationID, apply: sequential.applyScriptScopeSourceMigration},
+		{id: scopeValidationMigrationID, apply: sequential.applyScopeValidationMigration},
 	} {
 		if err := sequential.applyMigration(t.Context(), migration.id, migration.apply); err != nil {
 			t.Fatalf("apply %s sequentially: %v", migration.id, err)

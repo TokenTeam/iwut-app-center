@@ -207,6 +207,7 @@ type e2eApplicationReviewDocument struct {
 	SourceVersionRevision  int64                        `bson:"sourceVersionRevision"`
 	Status                 string                       `bson:"status"`
 	ScopeCatalogRevision   int64                        `bson:"scopeCatalogRevision"`
+	ScopeValidation        []bson.M                     `bson:"scopeValidation"`
 	PreflightPolicyVersion string                       `bson:"preflightPolicyVersion"`
 	SubmittedBy            string                       `bson:"submittedBy"`
 	DraftRestoration       *e2eDraftRestorationDocument `bson:"draftRestoration"`
@@ -346,7 +347,7 @@ func (server *e2eScopeCatalogServer) BatchGetScopeDefinitions(ctx context.Contex
 		item := &scopecatalogv1.ScopeDefinitionResult{Name: name, Result: &scopecatalogv1.ScopeDefinitionResult_NotFound{NotFound: &scopecatalogv1.ScopeDefinitionNotFound{}}}
 		for _, definition := range snapshot.Scopes {
 			if definition.Name == name {
-				item.Result = &scopecatalogv1.ScopeDefinitionResult_Found{Found: &scriptscopev1.ScopeItemDefinition{Name: name, Revision: snapshot.Revision, UpdatedAt: snapshot.GeneratedAt, Requestable: definition.Requestable}}
+				item.Result = &scopecatalogv1.ScopeDefinitionResult_Found{Found: &scriptscopev1.ScopeItemDefinition{Name: name, Revision: snapshot.Revision, UpdatedAt: snapshot.GeneratedAt, Requestable: definition.Requestable, Available: definition.Requestable}}
 				break
 			}
 		}
@@ -931,7 +932,7 @@ func TestE2E_UCAPP004_SubmitApplicationVersionReview(t *testing.T) {
 		t.Fatalf("Location/review ID = %q / %q", submitHeader.Get("Location"), review.GetReviewId())
 	}
 	if review.GetStatus() != "PENDING" || review.GetAttempt() != 1 || review.GetSourceVersionRevision() != 2 ||
-		review.GetScopeCatalogRevision() != 11 || review.GetPreflightPolicyVersion() != "submit-v1" ||
+		!e2eScopeEvidenceHasRevision(review.GetScopeValidation(), 11) || review.GetPreflightPolicyVersion() != "submit-v1" ||
 		review.GetSubmittedBy() != adminID || review.GetSnapshot().GetLaunchUrl() != "https://reviewable.e2e.edu/http" ||
 		version.GetReviewStatus() != "SUBMITTED" || version.GetRevision() != 3 || version.GetUpdatedBy() != adminID {
 		t.Fatalf("submitted response = %v", &submitted)
@@ -1178,7 +1179,7 @@ func TestE2E_UCAPP005_DecideApplicationVersionReview(t *testing.T) {
 		t.Fatalf("decode approval response: %v; body=%s", err, approveBody)
 	}
 	if approved.GetReview().GetStatus() != "APPROVED" || approved.GetReview().GetDecision().GetDecidedBy() != reviewerID ||
-		approved.GetReview().GetDecision().GetApprovalValidation().GetScopeCatalogRevision() != 11 ||
+		!e2eScopeEvidenceHasRevision(approved.GetReview().GetDecision().GetApprovalValidation().GetScopeValidation(), 11) ||
 		approved.GetVersion().GetReviewStatus() != "APPROVED" || approved.GetVersion().GetRevision() != 3 {
 		t.Fatalf("approval response = %v", &approved)
 	}
@@ -2437,7 +2438,7 @@ func e2eAssertReviewPersisted(
 	if document.ReviewID != review.GetReviewId() || document.ApplicationID != review.GetApplicationId() ||
 		document.VersionID != review.GetVersionId() || document.Attempt != review.GetAttempt() ||
 		document.SourceVersionRevision != review.GetSourceVersionRevision() || document.Status != "PENDING" ||
-		document.ScopeCatalogRevision != review.GetScopeCatalogRevision() ||
+		document.ScopeCatalogRevision != 0 || len(document.ScopeValidation) != len(review.GetScopeValidation().GetItems()) ||
 		document.PreflightPolicyVersion != review.GetPreflightPolicyVersion() || document.SubmittedBy != review.GetSubmittedBy() {
 		t.Fatalf("persisted review = %#v; response = %v", document, review)
 	}
@@ -2702,4 +2703,16 @@ func e2eApproveApplicationProfile(t *testing.T, ctx context.Context, connection 
 		t.Fatal(err)
 	}
 	return approved.GetProfileRevision().GetProfileRevisionId()
+}
+
+func e2eScopeEvidenceHasRevision(evidence *applicationversionv1.ApplicationScopeValidation, revision int64) bool {
+	if evidence == nil {
+		return false
+	}
+	for _, item := range evidence.GetItems() {
+		if item.GetRevision() == revision {
+			return true
+		}
+	}
+	return false
 }

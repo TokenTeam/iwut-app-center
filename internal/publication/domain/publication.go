@@ -4,6 +4,7 @@ import (
 	"iwut-app-center/internal/shared"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"time"
 )
@@ -49,11 +50,13 @@ func NewScopeCatalogRevision(v int64) (ScopeCatalogRevision, error) {
 
 type PublicationValidation struct {
 	ScopeCatalogRevision   ScopeCatalogRevision
+	ScopeValidation        []shared.ScopeValidationItem
 	PreflightPolicyVersion PreflightPolicyVersion
 }
 
 func (v PublicationValidation) Valid() bool {
-	return v.ScopeCatalogRevision > 0 && policyVersionPattern.MatchString(v.PreflightPolicyVersion.String())
+	return policyVersionPattern.MatchString(v.PreflightPolicyVersion.String()) &&
+		(v.ScopeValidation == nil && v.ScopeCatalogRevision > 0 || v.ScopeCatalogRevision == 0 && shared.ValidScopeValidation(v.ScopeValidation, false))
 }
 
 type ApplicationPublication struct {
@@ -271,6 +274,13 @@ func (h *ApplicationPublicationHistory) ApprovedReviewIDPtr() *ApplicationReview
 	v := *h.approvedReviewID
 	return &v
 }
+func (h *ApplicationPublicationHistory) ScopeValidation() []shared.ScopeValidationItem {
+	if h.validation == nil {
+		return nil
+	}
+	return slices.Clone(h.validation.ScopeValidation)
+}
+
 func (h *ApplicationPublicationHistory) ScopeCatalogRevision() ScopeCatalogRevision {
 	if h.validation == nil {
 		return 0
@@ -278,7 +288,7 @@ func (h *ApplicationPublicationHistory) ScopeCatalogRevision() ScopeCatalogRevis
 	return h.validation.ScopeCatalogRevision
 }
 func (h *ApplicationPublicationHistory) ScopeCatalogRevisionPtr() *ScopeCatalogRevision {
-	if h.validation == nil {
+	if h.validation == nil || h.validation.ScopeCatalogRevision == 0 {
 		return nil
 	}
 	v := h.validation.ScopeCatalogRevision

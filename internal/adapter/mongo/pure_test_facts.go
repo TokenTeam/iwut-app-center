@@ -103,6 +103,8 @@ func pureTestValueShape(v bson.RawValue, typ reflect.Type) bool {
 		return v.Type == bson.TypeDateTime && testerManagementTime(time.UnixMilli(v.DateTime()).UTC())
 	}
 	switch typ.Kind() {
+	case reflect.Bool:
+		return v.Type == bson.TypeBoolean
 	case reflect.String:
 		return v.Type == bson.TypeString
 	case reflect.Int32:

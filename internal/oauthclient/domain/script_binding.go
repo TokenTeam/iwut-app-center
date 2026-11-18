@@ -11,6 +11,7 @@ type RuntimeScriptBinding struct {
 	ScopeName, ResourceID, VersionID, Format, Digest string
 	ByteLength, SourceRevision                       int64
 	TargetDigest                                     string
+	Unavailable                                      bool
 }
 
 // ScriptBindingsDigest includes the exact target and the current source

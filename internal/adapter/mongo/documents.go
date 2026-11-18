@@ -153,7 +153,8 @@ type applicationReviewDocument struct {
 	Decision               *applicationReviewDecisionDocument         `bson:"decision"`
 	DraftRestoration       *applicationReviewDraftRestorationDocument `bson:"draftRestoration"`
 	Snapshot               applicationVersionReviewSnapshotDocument   `bson:"snapshot"`
-	ScopeCatalogRevision   int64                                      `bson:"scopeCatalogRevision"`
+	ScopeCatalogRevision   int64                                      `bson:"scopeCatalogRevision,omitempty"`
+	ScopeValidation        *[]scopeValidationItemDocument             `bson:"scopeValidation,omitempty"`
 	PreflightPolicyVersion string                                     `bson:"preflightPolicyVersion"`
 	SubmittedBy            string                                     `bson:"submittedBy"`
 	SubmittedAt            time.Time                                  `bson:"submittedAt"`
@@ -181,9 +182,10 @@ type applicationReviewDecisionDocument struct {
 }
 
 type applicationReviewApprovalValidationDocument struct {
-	ScriptApprovals        []scriptApprovalDocument `bson:"scriptApprovals,omitempty"`
-	ScopeCatalogRevision   int64                    `bson:"scopeCatalogRevision"`
-	PreflightPolicyVersion string                   `bson:"preflightPolicyVersion"`
+	ScriptApprovals        []scriptApprovalDocument       `bson:"scriptApprovals,omitempty"`
+	ScopeCatalogRevision   int64                          `bson:"scopeCatalogRevision,omitempty"`
+	ScopeValidation        *[]scopeValidationItemDocument `bson:"scopeValidation,omitempty"`
+	PreflightPolicyVersion string                         `bson:"preflightPolicyVersion"`
 }
 
 type applicationReviewDraftRestorationDocument struct {
@@ -497,6 +499,7 @@ func applicationReviewToDocument(review *reviewdomain.ApplicationReview) (applic
 			},
 		},
 		ScopeCatalogRevision:   review.ScopeCatalogRevision().Int64(),
+		ScopeValidation:        scopeValidationToDocument(review.ScopeValidation()),
 		PreflightPolicyVersion: review.PreflightPolicyVersion().String(),
 		SubmittedBy:            review.SubmittedBy().String(),
 		SubmittedAt:            review.SubmittedAt().UTC(),
@@ -526,10 +529,7 @@ func applicationReviewFromDocument(document applicationReviewDocument) (*reviewd
 	if err != nil {
 		return nil, err
 	}
-	scopeCatalogRevision, err := reviewdomain.NewScopeCatalogRevision(document.ScopeCatalogRevision)
-	if err != nil {
-		return nil, corruptApplicationReview("invalid scope catalog revision")
-	}
+	scopeCatalogRevision := reviewdomain.ScopeCatalogRevision(document.ScopeCatalogRevision)
 	preflightPolicyVersion, err := reviewdomain.NewPreflightPolicyVersion(document.PreflightPolicyVersion)
 	if err != nil {
 		return nil, corruptApplicationReview("invalid preflight policy version")
@@ -572,7 +572,7 @@ func applicationReviewFromDocument(document applicationReviewDocument) (*reviewd
 		document.SubmittedAt,
 		status,
 		decision,
-		restoration, reviewdomain.ReviewPolicyVersion(document.PolicyBinding.Version),
+		restoration, reviewdomain.ReviewPolicyVersion(document.PolicyBinding.Version), scopeValidationFromDocument(document.ScopeValidation)...,
 	)
 	if err != nil {
 		return nil, corruptApplicationReview("invalid application review")
@@ -644,6 +644,7 @@ func applicationReviewDecisionToDocument(
 	if validation := decision.ApprovalValidation(); validation != nil {
 		document.ApprovalValidation = &applicationReviewApprovalValidationDocument{
 			ScopeCatalogRevision:   validation.ScopeCatalogRevision().Int64(),
+			ScopeValidation:        scopeValidationToDocument(validation.ScopeValidation()),
 			PreflightPolicyVersion: validation.PreflightPolicyVersion().String(),
 		}
 		for _, fact := range validation.ScriptApprovals() {
@@ -706,7 +707,7 @@ func applicationReviewDecisionFromDocument(
 		}
 		validation, err := reviewdomain.NewApprovalValidation(
 			reviewdomain.ScopeCatalogRevision(document.ApprovalValidation.ScopeCatalogRevision),
-			reviewdomain.PreflightPolicyVersion(document.ApprovalValidation.PreflightPolicyVersion),
+			reviewdomain.PreflightPolicyVersion(document.ApprovalValidation.PreflightPolicyVersion), scopeValidationFromDocument(document.ApprovalValidation.ScopeValidation)...,
 		)
 		if err != nil {
 			return nil, corruptApplicationReview("invalid approval validation")

@@ -27,23 +27,24 @@ type greyRolloutDocument struct {
 	CohortSeed          []byte `bson:"cohortSeed"`
 }
 type applicationPublicationHistoryDocument struct {
-	HistoryID                   string    `bson:"historyId"`
-	PublicationID               string    `bson:"publicationId"`
-	ApplicationID               string    `bson:"applicationId"`
-	RPCAPIMajor                 int32     `bson:"rpcApiMajor"`
-	PublicationRevision         int64     `bson:"publicationRevision"`
-	Action                      string    `bson:"action"`
-	PreviousVersionID           *string   `bson:"previousVersionId"`
-	NewVersionID                *string   `bson:"newVersionId"`
-	ApprovedReviewID            *string   `bson:"approvedReviewId"`
-	ScopeCatalogRevision        *int64    `bson:"scopeCatalogRevision"`
-	PreflightPolicyVersion      *string   `bson:"preflightPolicyVersion"`
-	GreyRolloutID               *string   `bson:"greyRolloutId"`
-	PreviousExposureBasisPoints *int32    `bson:"previousExposureBasisPoints"`
-	NewExposureBasisPoints      *int32    `bson:"newExposureBasisPoints"`
-	CohortSeed                  []byte    `bson:"cohortSeed"`
-	ChangedBy                   string    `bson:"changedBy"`
-	ChangedAt                   time.Time `bson:"changedAt"`
+	HistoryID                   string                         `bson:"historyId"`
+	PublicationID               string                         `bson:"publicationId"`
+	ApplicationID               string                         `bson:"applicationId"`
+	RPCAPIMajor                 int32                          `bson:"rpcApiMajor"`
+	PublicationRevision         int64                          `bson:"publicationRevision"`
+	Action                      string                         `bson:"action"`
+	PreviousVersionID           *string                        `bson:"previousVersionId"`
+	NewVersionID                *string                        `bson:"newVersionId"`
+	ApprovedReviewID            *string                        `bson:"approvedReviewId"`
+	ScopeCatalogRevision        *int64                         `bson:"scopeCatalogRevision"`
+	ScopeValidation             *[]scopeValidationItemDocument `bson:"scopeValidation,omitempty"`
+	PreflightPolicyVersion      *string                        `bson:"preflightPolicyVersion"`
+	GreyRolloutID               *string                        `bson:"greyRolloutId"`
+	PreviousExposureBasisPoints *int32                         `bson:"previousExposureBasisPoints"`
+	NewExposureBasisPoints      *int32                         `bson:"newExposureBasisPoints"`
+	CohortSeed                  []byte                         `bson:"cohortSeed"`
+	ChangedBy                   string                         `bson:"changedBy"`
+	ChangedAt                   time.Time                      `bson:"changedAt"`
 }
 
 func applicationPublicationFromDocument(d applicationPublicationDocument) (*publicationdomain.ApplicationPublication, error) {
@@ -111,7 +112,7 @@ func applicationPublicationHistoryToDocument(h *publicationdomain.ApplicationPub
 		value := seed.Bytes()
 		seedBytes = append([]byte(nil), value[:]...)
 	}
-	return applicationPublicationHistoryDocument{HistoryID: h.HistoryID().String(), PublicationID: h.PublicationID().String(), ApplicationID: h.ApplicationID().String(), RPCAPIMajor: h.RPCAPIMajor(), PublicationRevision: h.PublicationRevision(), Action: string(h.Action()), PreviousVersionID: previous, NewVersionID: newVersion, ApprovedReviewID: review, ScopeCatalogRevision: scopeRevision, PreflightPolicyVersion: policy, GreyRolloutID: rolloutID, PreviousExposureBasisPoints: previousExposure, NewExposureBasisPoints: newExposure, CohortSeed: seedBytes, ChangedBy: h.ChangedBy().String(), ChangedAt: h.ChangedAt()}
+	return applicationPublicationHistoryDocument{HistoryID: h.HistoryID().String(), PublicationID: h.PublicationID().String(), ApplicationID: h.ApplicationID().String(), RPCAPIMajor: h.RPCAPIMajor(), PublicationRevision: h.PublicationRevision(), Action: string(h.Action()), PreviousVersionID: previous, NewVersionID: newVersion, ApprovedReviewID: review, ScopeCatalogRevision: scopeRevision, ScopeValidation: scopeValidationToDocument(h.ScopeValidation()), PreflightPolicyVersion: policy, GreyRolloutID: rolloutID, PreviousExposureBasisPoints: previousExposure, NewExposureBasisPoints: newExposure, CohortSeed: seedBytes, ChangedBy: h.ChangedBy().String(), ChangedAt: h.ChangedAt()}
 }
 
 func publicationVersionID(value *string) *publicationdomain.ApplicationVersionID {

@@ -222,18 +222,21 @@ func (policy *VersionReviewPolicy) ValidateConfirmation(confirmed []ReviewCheckI
 type ApprovalValidation struct {
 	scriptApprovals        []shared.ScriptApprovalFact
 	scopeCatalogRevision   ScopeCatalogRevision
+	scopeEvidence          []shared.ScopeValidationItem
 	preflightPolicyVersion PreflightPolicyVersion
 }
 
 func NewApprovalValidation(
 	scopeCatalogRevision ScopeCatalogRevision,
 	preflightPolicyVersion PreflightPolicyVersion,
+	evidence ...shared.ScopeValidationItem,
 ) (*ApprovalValidation, error) {
-	if scopeCatalogRevision < 1 || !policyVersionPattern.MatchString(preflightPolicyVersion.String()) {
+	if (evidence == nil && scopeCatalogRevision < 1 || evidence != nil && (scopeCatalogRevision != 0 || !shared.ValidScopeValidation(evidence, false))) || !policyVersionPattern.MatchString(preflightPolicyVersion.String()) {
 		return nil, NewInternalError(nil)
 	}
 	return &ApprovalValidation{
 		scopeCatalogRevision:   scopeCatalogRevision,
+		scopeEvidence:          slices.Clone(evidence),
 		preflightPolicyVersion: preflightPolicyVersion,
 	}, nil
 }
@@ -245,6 +248,10 @@ func (validation ApprovalValidation) WithScriptApprovals(approvals []shared.Scri
 
 func (validation *ApprovalValidation) ScriptApprovals() []shared.ScriptApprovalFact {
 	return slices.Clone(validation.scriptApprovals)
+}
+
+func (validation *ApprovalValidation) ScopeValidation() []shared.ScopeValidationItem {
+	return slices.Clone(validation.scopeEvidence)
 }
 
 func (validation *ApprovalValidation) ScopeCatalogRevision() ScopeCatalogRevision {

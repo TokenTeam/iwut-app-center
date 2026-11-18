@@ -81,7 +81,7 @@ func TestPublicationService_UCAPP020_StablePresenceAndClearHistory(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if clearResponse.Publication.TestVersionId != nil || clearResponse.Publication.StableVersionId != nil || clearResponse.History.PreviousVersionId == nil || clearResponse.History.NewVersionId != nil || clearResponse.History.ApprovedReviewId != nil || clearResponse.History.ScopeCatalogRevision != nil || clearResponse.History.PreflightPolicyVersion != nil {
+	if clearResponse.Publication.TestVersionId != nil || clearResponse.Publication.StableVersionId != nil || clearResponse.History.PreviousVersionId == nil || clearResponse.History.NewVersionId != nil || clearResponse.History.ApprovedReviewId != nil || clearResponse.History.ScopeValidation != nil || clearResponse.History.PreflightPolicyVersion != nil {
 		t.Fatalf("clear response=%#v", clearResponse)
 	}
 }

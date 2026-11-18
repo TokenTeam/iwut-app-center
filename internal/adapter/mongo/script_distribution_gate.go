@@ -20,9 +20,11 @@ import (
 )
 
 type distributedScript struct {
-	descriptor script.ScriptDescriptor
-	text       string
-	gate       scriptAvailabilityDocument
+	descriptor  script.ScriptDescriptor
+	text        string
+	gate        scriptAvailabilityDocument
+	unavailable bool
+	source      scriptScopeSourceDocument
 }
 
 // qualifyDistributedScript never follows head. Its caller owns the snapshot.
@@ -81,11 +83,13 @@ func distributedScriptFromProof(loaded loadedScriptDependency, version script.Pu
 		(gate.Revision == 1 && gate.State != script.DistributionAvailable) {
 		return out, script.ErrDistributionStateInconsistent
 	}
+	out = distributedScript{descriptor: script.ScriptDescriptor{ResourceID: resourceID, VersionID: version.VersionID,
+		Format: version.Format, Digest: version.Digest, ByteLength: version.ByteLength}, gate: gate}
 	if gate.State == script.DistributionSuspended {
 		return out, script.ErrScriptContentUnavailable
 	}
-	return distributedScript{descriptor: script.ScriptDescriptor{ResourceID: resourceID, VersionID: version.VersionID,
-		Format: version.Format, Digest: version.Digest, ByteLength: version.ByteLength}, text: loaded.version.Text, gate: gate}, nil
+	out.text = loaded.version.Text
+	return out, nil
 }
 
 func scriptDistributionError(err error) error {
@@ -109,6 +113,14 @@ func scriptDistributionError(err error) error {
 // applicationDistributedScripts consumes the exact review binding and approval
 // proofs. A publication writes all unique resource gates in resource ID order.
 func applicationDistributedScripts(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, lock bool) ([]distributedScript, error) {
+	return readApplicationDistributedScripts(ctx, db, review, lock, false)
+}
+
+func runtimeApplicationScripts(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview) ([]distributedScript, error) {
+	return readApplicationDistributedScripts(ctx, db, review, false, true)
+}
+
+func readApplicationDistributedScripts(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, lock, runtime bool) ([]distributedScript, error) {
 	if review == nil || review.Decision() == nil || review.Decision().Outcome() != reviewdomain.ReviewDecisionApproved || review.Decision().ApprovalValidation() == nil {
 		return nil, script.ErrDistributionStateInconsistent
 	}
@@ -118,6 +130,7 @@ func applicationDistributedScripts(ctx context.Context, db *dm.Database, review 
 		return nil, script.ErrDistributionStateInconsistent
 	}
 	out := make([]distributedScript, 0, len(facts))
+	var unavailable error
 	for i, fact := range facts {
 		loaded, err := loadFrozenScriptDependency(ctx, db, review.ReviewID().String(), review.ApplicationID().String(), review.VersionID().String(), fact)
 		if err != nil {
@@ -128,19 +141,20 @@ func applicationDistributedScripts(ctx context.Context, db *dm.Database, review 
 			return nil, script.ErrDistributionStateInconsistent
 		}
 		value, err := qualifyDistributedScript(ctx, db, loaded)
-		if err != nil {
-			return nil, err
+		if (runtime || lock) && declaresScriptScope(review, fact.ResourceID) &&
+			(err == nil || runtime && errors.Is(err, script.ErrScriptContentUnavailable) && value.gate.State == script.DistributionSuspended) {
+			err = applyScriptRuntimeAvailability(ctx, db, review, &value, runtime)
 		}
-		if lock && declaresScriptScope(review, fact.ResourceID) {
-			source, err := confirmedScriptScope(ctx, db, value.descriptor)
-			if err != nil {
-				return nil, scriptDistributionError(err)
+		if err != nil {
+			if !runtime || !errors.Is(err, script.ErrScriptContentUnavailable) {
+				return nil, err
 			}
-			if !source.Target.SourceAvailable {
-				return nil, script.ErrScriptContentUnavailable
-			}
+			unavailable = err
 		}
 		out = append(out, value)
+	}
+	if unavailable != nil {
+		return nil, unavailable
 	}
 	if lock {
 		ordered := slices.Clone(out)
@@ -164,6 +178,28 @@ func applicationDistributedScripts(ctx context.Context, db *dm.Database, review 
 		}
 	}
 	return out, nil
+}
+
+// Only a normal availability failure may be projected for an optional declaration.
+func applyScriptRuntimeAvailability(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, value *distributedScript, runtime bool) error {
+	source, err := confirmedScriptScope(ctx, db, value.descriptor)
+	if err != nil && !errors.Is(err, script.ErrScriptContentUnavailable) {
+		return scriptDistributionError(err)
+	}
+	if source.Target.SourceAvailable != (value.gate.State == script.DistributionAvailable) {
+		return script.ErrDistributionStateInconsistent
+	}
+	if err != nil || !source.Target.SourceAvailable {
+		name := reviewdomain.ScopeName("script." + string(value.descriptor.ResourceID))
+		if !runtime || !slices.Contains(review.Snapshot().OptionalScopes(), name) {
+			return script.ErrScriptContentUnavailable
+		}
+		value.unavailable = true
+		value.text = ""
+		return nil
+	}
+	value.source = source
+	return nil
 }
 
 // The reduction path has no external preflight, but needs the same local

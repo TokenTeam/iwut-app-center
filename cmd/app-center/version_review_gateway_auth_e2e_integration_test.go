@@ -327,7 +327,7 @@ func TestE2E_UCAPP003_004_005_BR_VER_010_017_BR_REV_001_020_GatewayAuthIntegrati
 		t.Fatalf("BR-REV-006 disabled Scope submission=%d", code)
 	}
 	f.unchanged(before)
-	submissionCatalogRevision := f.scope("items.write", true)
+	f.scope("items.write", true)
 	if err := coll.FindOne(f.ctx, bson.M{"_id": "current"}).Decode(&catalog); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestE2E_UCAPP003_004_005_BR_VER_010_017_BR_REV_001_020_GatewayAuthIntegrati
 	review := submitted.GetReview()
 	snapshot := review.GetSnapshot()
 	v := current.GetVersion()
-	if review.GetStatus() != "PENDING" || review.GetSourceVersionRevision() != 3 || review.GetAttempt() != 1 || review.GetScopeCatalogRevision() != submissionCatalogRevision || review.GetPreflightPolicyVersion() != "submit-v1" || review.GetSubmittedBy() != f.owner || review.GetDecision() != nil || review.GetDraftRestoration() != nil || submitted.GetVersion().GetRevision() != 4 || submitted.GetVersion().GetReviewStatus() != "SUBMITTED" || snapshot.GetVersionLabel() != v.GetVersionLabel() || snapshot.GetLaunchUrl() != v.GetLaunchUrl() || snapshot.GetRpcApiMaxVersionExclusive() != v.GetRpcApiMaxVersionExclusive() || !reflect.DeepEqual(snapshot.GetRequiredScopes(), v.GetRequiredScopes()) || !reflect.DeepEqual(snapshot.GetOptionalScopes(), v.GetOptionalScopes()) || !proto.Equal(snapshot.GetOauthRedirects(), v.GetOauthRedirects()) {
+	if review.GetStatus() != "PENDING" || review.GetSourceVersionRevision() != 3 || review.GetAttempt() != 1 || len(review.GetScopeValidation().GetItems()) == 0 || review.GetPreflightPolicyVersion() != "submit-v1" || review.GetSubmittedBy() != f.owner || review.GetDecision() != nil || review.GetDraftRestoration() != nil || submitted.GetVersion().GetRevision() != 4 || submitted.GetVersion().GetReviewStatus() != "SUBMITTED" || snapshot.GetVersionLabel() != v.GetVersionLabel() || snapshot.GetLaunchUrl() != v.GetLaunchUrl() || snapshot.GetRpcApiMaxVersionExclusive() != v.GetRpcApiMaxVersionExclusive() || !reflect.DeepEqual(snapshot.GetRequiredScopes(), v.GetRequiredScopes()) || !reflect.DeepEqual(snapshot.GetOptionalScopes(), v.GetOptionalScopes()) || !proto.Equal(snapshot.GetOauthRedirects(), v.GetOauthRedirects()) {
 		t.Fatal("BR-REV-003–006 immutable edited snapshot or audit mismatch")
 	}
 	afterSubmission := uc002AppFacts(t, f.ctx, f.db, f.appID)
@@ -512,7 +512,7 @@ func (f *versionReviewGatewayFixture) verifyReviewDecisions(edited, native, web 
 	f.unchanged(before)
 	code, body = f.decideHTTP(edited, reviewerSession, true)
 	var approved rv.DecideApplicationVersionReviewResponse
-	if code != 200 || protojson.Unmarshal(body, &approved) != nil || approved.GetReview().GetStatus() != "APPROVED" || approved.GetVersion().GetRevision() != edited.SourceVersionRevision+2 || approved.GetReview().GetDecision().GetDecidedBy() != reviewer || approved.GetReview().GetDecision().GetApprovalValidation().GetScopeCatalogRevision() <= 0 || !proto.Equal(approved.GetReview().GetSnapshot(), edited.Snapshot) {
+	if code != 200 || protojson.Unmarshal(body, &approved) != nil || approved.GetReview().GetStatus() != "APPROVED" || approved.GetVersion().GetRevision() != edited.SourceVersionRevision+2 || approved.GetReview().GetDecision().GetDecidedBy() != reviewer || len(approved.GetReview().GetDecision().GetApprovalValidation().GetScopeValidation().GetItems()) == 0 || !proto.Equal(approved.GetReview().GetSnapshot(), edited.Snapshot) {
 		t.Fatalf("real Reviewer approval=%d", code)
 	}
 	before = uc002AppFacts(t, f.ctx, f.db, f.appID)
@@ -549,7 +549,7 @@ func (f *versionReviewGatewayFixture) verifyReviewDecisions(edited, native, web 
 		t.Fatalf("BR-REV-018 disabled Scope approval=%d", code)
 	}
 	f.unchanged(before)
-	approvalCatalogRevision := f.scope("items.read", true)
+	f.scope("items.read", true)
 	f.resolver.base.addresses["apps.whut.edu.cn"] = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
 	if code, _ := f.decideHTTP(web, reviewerSession, true); code != 422 {
 		t.Fatalf("BR-REV-018 private DNS approval=%d", code)
@@ -557,7 +557,7 @@ func (f *versionReviewGatewayFixture) verifyReviewDecisions(edited, native, web 
 	f.unchanged(before)
 	f.resolver.base.addresses["apps.whut.edu.cn"] = []netip.Addr{netip.MustParseAddr("8.8.8.8")}
 	webResult := &rv.DecideApplicationVersionReviewResponse{}
-	if code := gatewayWeb(t, f.ctx, reviewerSession, rv.ApplicationReview_DecideApplicationVersionReview_FullMethodName, f.decision(web, true), webResult); code != 0 || webResult.GetReview().GetStatus() != "APPROVED" || webResult.GetReview().GetDecision().GetApprovalValidation().GetScopeCatalogRevision() != approvalCatalogRevision || !proto.Equal(webResult.GetReview().GetSnapshot(), web.Snapshot) {
+	if code := gatewayWeb(t, f.ctx, reviewerSession, rv.ApplicationReview_DecideApplicationVersionReview_FullMethodName, f.decision(web, true), webResult); code != 0 || webResult.GetReview().GetStatus() != "APPROVED" || len(webResult.GetReview().GetDecision().GetApprovalValidation().GetScopeValidation().GetItems()) == 0 || !proto.Equal(webResult.GetReview().GetSnapshot(), web.Snapshot) {
 		t.Fatal("gRPC-Web approval failed")
 	}
 	// Auth remains the source of Developer state and SYSTEM attribution.

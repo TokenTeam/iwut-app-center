@@ -45,10 +45,14 @@ func (f *fixture) PlaceInTest(_ context.Context, c *domain.TestPlacementCandidat
 	}
 	return c.PlaceInTest(p, h, admin, v, at)
 }
-func (f *fixture) EnsureAllRequestable(_ context.Context, s []domain.ScopeName) (domain.ScopeCatalogRevision, error) {
+func (f *fixture) ValidateScopeEvidence(_ context.Context, s []domain.ScopeName) ([]shared.ScopeValidationItem, error) {
 	f.events = append(f.events, "scope")
 	f.scopes = s
-	return f.scopeRevision, f.scopeErr
+	items := make([]shared.ScopeValidationItem, 0, len(s))
+	for _, name := range s {
+		items = append(items, shared.ScopeValidationItem{Name: string(name), Revision: int64(f.scopeRevision), Requestable: true, Available: true})
+	}
+	return items, f.scopeErr
 }
 func (f *fixture) Inspect(_ context.Context, u domain.LaunchURL) (domain.PreflightPolicyVersion, error) {
 	f.events = append(f.events, "url")
@@ -116,7 +120,7 @@ func TestBRPUB006007008CreateReplaceAndNoOp(t *testing.T) {
 			if r.Changed() != tc.changed || r.Publication().Revision() != tc.revision || !reflect.DeepEqual(f.events, tc.events) {
 				t.Fatalf("bad result or calls: %v %#v", r, f.events)
 			}
-			if tc.changed && (!reflect.DeepEqual(f.scopes, []domain.ScopeName{"a", "b"}) || f.url != "https://iwut.net/app" || r.History().ScopeCatalogRevision() != 19) {
+			if tc.changed && (!reflect.DeepEqual(f.scopes, []domain.ScopeName{"a", "b"}) || f.url != "https://iwut.net/app" || len(r.History().ScopeValidation()) != 2 || r.History().ScopeValidation()[0].Revision != 19) {
 				t.Fatal("approved snapshot not checked")
 			}
 		})

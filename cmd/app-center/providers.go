@@ -21,7 +21,6 @@ import (
 	oauthclientusecase "iwut-app-center/internal/oauthclient/usecase"
 	reviewport "iwut-app-center/internal/review/port"
 	reviewusecase "iwut-app-center/internal/review/usecase"
-	versionport "iwut-app-center/internal/version/port"
 	versionusecase "iwut-app-center/internal/version/usecase"
 )
 
@@ -85,10 +84,6 @@ func (state *readinessState) check(ctx context.Context) error {
 
 func provideInitialApplicationQuota(configuration config.Config) int32 {
 	return configuration.InitialApplicationQuota
-}
-
-func provideScopeCatalogCacheTTL(configuration config.Config) time.Duration {
-	return configuration.ScopeCatalogCacheTTL
 }
 
 func provideApplicationVersionManagementCursorKey(configuration config.Config) (mongo.ApplicationVersionManagementCursorKey, error) {
@@ -182,6 +177,7 @@ func provideServiceIdentityVerifier(configuration transport.ServiceIdentityConfi
 
 func provideServerConfig(configuration config.Config) transport.ServerConfig {
 	return transport.ServerConfig{
+		ScriptExecutionProof:         transport.ScriptExecutionProofConfig{Issuer: configuration.ScriptExecutionIssuer, KeyID: configuration.ScriptExecutionKID, PublicKeyFile: configuration.ScriptExecutionPublicKeyFile},
 		HTTPAddr:                     configuration.HTTPAddr,
 		GRPCAddr:                     configuration.GRPCAddr,
 		ApplicationClosureEnabled:    configuration.ApplicationClosureEnabled,
@@ -220,7 +216,6 @@ var _ transport.SubmitApplicationVersionReviewHandler = (*reviewusecase.SubmitAp
 var _ transport.DecideApplicationVersionReviewHandler = (*reviewusecase.DecideApplicationVersionReviewHandler)(nil)
 var _ transport.RestoreRejectedApplicationVersionHandler = (*reviewusecase.RestoreRejectedApplicationVersionHandler)(nil)
 var _ authadapter.ScopeCatalogSnapshotSource = (*authadapter.GRPCScopeCatalogSnapshotSource)(nil)
-var _ versionport.ScopeCatalog = (*authadapter.ScopeCatalogCache)(nil)
 var _ reviewport.ScopeCatalog = (*authadapter.ReviewScopeCatalog)(nil)
 var _ transport.OAuthClientHandlers = (*oauthclientusecase.Handlers)(nil)
 

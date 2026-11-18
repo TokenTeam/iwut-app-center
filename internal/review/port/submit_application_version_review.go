@@ -22,7 +22,7 @@ var (
 )
 
 type ScopeCatalog interface {
-	EnsureAllRequestable(ctx context.Context, scopes []domain.ScopeName) (domain.ScopeCatalogRevision, error)
+	ValidateScopeEvidence(context.Context, []domain.ScopeName) ([]shared.ScopeValidationItem, error)
 }
 
 type LaunchURLSubmissionPolicy interface {
@@ -58,5 +58,6 @@ type ApplicationReviewRepository interface {
 		scopeCatalogRevision domain.ScopeCatalogRevision,
 		preflightPolicyVersion domain.PreflightPolicyVersion,
 		submittedAt time.Time,
+		evidence ...shared.ScopeValidationItem,
 	) (*domain.ReviewSubmissionResult, error)
 }

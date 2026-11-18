@@ -289,7 +289,7 @@ func applicationReviewResource(review *reviewdomain.ApplicationReview) *applicat
 				ConfidentialRedirectUris: oauthRedirects.ConfidentialRedirectURIs(),
 			},
 		},
-		ScopeCatalogRevision:   review.ScopeCatalogRevision().Int64(),
+		ScopeValidation:        scopeValidationResponse(review.ScopeValidation()),
 		PreflightPolicyVersion: review.PreflightPolicyVersion().String(),
 		SubmittedBy:            review.SubmittedBy().String(),
 		SubmittedAt:            timestamppb.New(review.SubmittedAt()),
@@ -324,7 +324,7 @@ func applicationReviewResource(review *reviewdomain.ApplicationReview) *applicat
 		}
 		if validation := decision.ApprovalValidation(); validation != nil {
 			resource.Decision.ApprovalValidation = &applicationreviewv1.ApplicationReviewApprovalValidation{
-				ScopeCatalogRevision:   validation.ScopeCatalogRevision().Int64(),
+				ScopeValidation:        scopeValidationResponse(validation.ScopeValidation()),
 				PreflightPolicyVersion: validation.PreflightPolicyVersion().String(),
 			}
 			for _, fact := range validation.ScriptApprovals() {

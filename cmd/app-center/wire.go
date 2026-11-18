@@ -180,7 +180,6 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		provideReadinessState,
 		provideObservability,
 		provideInitialApplicationQuota,
-		provideScopeCatalogCacheTTL,
 		provideServiceIdentitySigner,
 		provideAuthScopeCatalogConnectionWithObservability,
 		provideIdentityConfig,
