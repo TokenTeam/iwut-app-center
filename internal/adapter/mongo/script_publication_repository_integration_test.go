@@ -151,7 +151,7 @@ func TestScriptPublicationRollbackIntegration_UCAPP046_BRSCR015018(t *testing.T)
 	if _, err := writer.ApplyPublication(t.Context(), command); !dm.IsDuplicateKeyError(err) {
 		t.Fatalf("expected final audit insertion failure: %v", err)
 	}
-	stored, _, err := writer.loadState(t.Context(), first.ResourceID)
+	stored, err := NewScriptQueryRepository(db, ScriptQueryCursorKey{}).GetPublication(t.Context(), first.ResourceID)
 	if err != nil || !reflect.DeepEqual(stored, firstResult.State) {
 		t.Fatal("partial publication persisted", err)
 	}
