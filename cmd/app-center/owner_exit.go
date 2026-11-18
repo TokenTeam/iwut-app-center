@@ -79,9 +79,9 @@ func (w *ownerExitWorker) Stop(context.Context) error {
 	w.wg.Wait()
 	return nil
 }
-func provideAppWithOwnerExit(servers *transport.Servers, w *ownerExitWorker, closure *applicationClosureWorker, cascade *scriptCascadeWorker) *kratos.App {
+func provideAppWithOwnerExit(servers *transport.Servers, w *ownerExitWorker, closure *applicationClosureWorker, cascade *scriptCascadeWorker, source *scriptScopeSourceRunner) *kratos.App {
 	if w.enabled {
 		pb.RegisterAccountOwnerExitServiceServer(servers.GRPC, transport.NewAccountOwnerExitService(w.handlers))
 	}
-	return kratos.New(kratos.Name("iwut-app-center"), kratos.Server(servers.HTTP, servers.GRPC, w, closure, cascade))
+	return kratos.New(kratos.Name("iwut-app-center"), kratos.Server(servers.HTTP, servers.GRPC, w, closure, cascade, source))
 }

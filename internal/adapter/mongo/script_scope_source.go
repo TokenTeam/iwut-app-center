@@ -37,19 +37,12 @@ type scriptScopeOperationDocument struct {
 	Token    string                 `bson:"leaseToken,omitempty"`
 }
 
-func scriptScopeKey(target port.ScopeSourceTarget) string {
-	if target.Kind == port.ContentRegistration {
-		return string(target.Kind) + ":" + target.ResourceID + ":" + target.Format + ":" + target.Digest
-	}
-	return string(target.Kind) + ":" + target.ResourceID
-}
-
 func enqueueScriptScopeSource(ctx context.Context, db *dm.Database, target port.ScopeSourceTarget, at time.Time) error {
 	id, err := uuid.NewRandom()
 	if err != nil {
 		return err
 	}
-	key := scriptScopeKey(target)
+	key := target.AggregateKey()
 	current := scriptScopeSourceDocument{Key: key, OperationID: id.String(), Target: target}
 	filter := bson.M{"_id": key, "target.sourcerevision": target.SourceRevision - 1}
 	result, err := db.Collection(scriptScopeSources).ReplaceOne(ctx, filter, current, options.Replace().SetUpsert(target.SourceRevision == 1))
@@ -73,7 +66,7 @@ func setScriptResourceScope(ctx context.Context, db *dm.Database, resource domai
 	target := port.ScopeSourceTarget{Kind: port.ResourceState, ResourceID: id, ScopeName: "script." + id,
 		SourceRevision: 1, DisplayName: resource.Metadata.Name, Description: resource.Metadata.Purpose, SourceRequestable: true}
 	var prior scriptScopeSourceDocument
-	err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": scriptScopeKey(target)}).Decode(&prior)
+	err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": target.AggregateKey()}).Decode(&prior)
 	switch {
 	case err == nil:
 		target.SourceRevision = prior.Target.SourceRevision
@@ -116,7 +109,7 @@ func registerScriptScopeContent(ctx context.Context, db *dm.Database, version do
 		return domain.ErrInternal
 	}
 	var prior scriptScopeSourceDocument
-	err = db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": scriptScopeKey(target)}).Decode(&prior)
+	err = db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": target.AggregateKey()}).Decode(&prior)
 	if err == nil {
 		if prior.Target.ByteLength != target.ByteLength || prior.Target.ScopeName != target.ScopeName ||
 			prior.Target.Kind != target.Kind || prior.Target.ResourceID != id ||
@@ -186,7 +179,7 @@ func (r *ScriptScopeSourceRepository) CompleteScopeSource(ctx context.Context, l
 			return false, nil
 		}
 		target := lease.Operation.Target
-		filter := bson.M{"_id": scriptScopeKey(target), "target.sourcerevision": receipt.SourceRevision, "operationId": lease.Operation.ID}
+		filter := bson.M{"_id": target.AggregateKey(), "target.sourcerevision": receipt.SourceRevision, "operationId": lease.Operation.ID}
 		_, err = r.db.Collection(scriptScopeSources).UpdateOne(tx, filter, bson.M{"$set": bson.M{
 			"confirmedSourceRevision": receipt.SourceRevision, "confirmedTargetDigest": receipt.TargetDigest, "confirmedOperationId": receipt.OperationID,
 		}})

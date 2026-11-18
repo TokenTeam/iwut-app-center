@@ -52,8 +52,7 @@ func (w *ScopeSourceWorker) RunOne(ctx context.Context, now time.Time) (bool, er
 func validScopeSourceReceipt(operation port.ScopeSourceOperation, requestDigest, targetDigest string, receipt port.ScopeSourceReceipt) bool {
 	target := operation.Target
 	if receipt.OperationID != operation.ID || receipt.RequestDigest != requestDigest ||
-		receipt.Kind != target.Kind || receipt.ResourceID != target.ResourceID ||
-		receipt.Format != target.Format || receipt.Digest != target.Digest ||
+		receipt.AggregateKey != target.AggregateKey() ||
 		receipt.RequestedSourceRevision != target.SourceRevision ||
 		receipt.RequestedTargetDigest != targetDigest ||
 		!shared.ValidScriptDigest(requestDigest) || !shared.ValidScriptDigest(targetDigest) ||

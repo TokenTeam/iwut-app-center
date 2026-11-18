@@ -74,6 +74,8 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		wire.Bind(new(scriptport.SystemPrincipalResolver), new(*auth.GRPCSystemPrincipalResolver)),
 		scriptusecase.NewCascadeHandler,
 		provideScriptCascadeWorker,
+		mongo.NewScriptScopeSourceRepository,
+		provideScriptScopeSourceRunner,
 		provideApplicationVersionManagementCursorKey,
 		provideTesterManagementCursorKey,
 		provideMyTestApplicationCursorKey,

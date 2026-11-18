@@ -350,7 +350,9 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 	scriptCascadeRepository := mongo.NewScriptCascadeRepository(database)
 	cascadeHandler := usecase11.NewCascadeHandler(scriptReviewUUIDv7Generator, systemClock, scriptCascadeRepository, grpcSystemPrincipalResolver)
 	mainScriptCascadeWorker := provideScriptCascadeWorker(cascadeHandler)
-	app := provideAppWithOwnerExit(servers, mainOwnerExitWorker, mainApplicationClosureWorker, mainScriptCascadeWorker)
+	scriptScopeSourceRepository := mongo.NewScriptScopeSourceRepository(database)
+	mainScriptScopeSourceRunner := provideScriptScopeSourceRunner(scriptScopeSourceRepository, clientConn)
+	app := provideAppWithOwnerExit(servers, mainOwnerExitWorker, mainApplicationClosureWorker, mainScriptCascadeWorker, mainScriptScopeSourceRunner)
 	return app, func() {
 		cleanup3()
 		cleanup2()

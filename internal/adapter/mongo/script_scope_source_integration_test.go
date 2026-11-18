@@ -45,7 +45,7 @@ func TestScriptScopeSourceIntegration_UCAPP053(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source scriptScopeSourceDocument
-	if err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": scriptScopeKey(old.Target)}).Decode(&source); err != nil {
+	if err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": old.Target.AggregateKey()}).Decode(&source); err != nil {
 		t.Fatal(err)
 	}
 	if source.Target.SourceRevision != 2 || source.Target.DisplayName != "updated" || source.ConfirmedRevision != 0 {

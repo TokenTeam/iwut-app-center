@@ -32,6 +32,14 @@ type ScopeSourceTarget struct {
 	ApprovedDecisionID     string
 }
 
+func (target ScopeSourceTarget) AggregateKey() string {
+	key := string(target.Kind) + ":" + target.ResourceID
+	if target.Kind == ContentRegistration {
+		return key + ":" + target.Format + ":" + target.Digest
+	}
+	return key
+}
+
 type ScopeSourceOperation struct {
 	ID     string
 	Target ScopeSourceTarget
@@ -48,10 +56,7 @@ const (
 type ScopeSourceReceipt struct {
 	OperationID             string
 	RequestDigest           string
-	Kind                    ScopeSourceKind
-	ResourceID              string
-	Format                  string
-	Digest                  string
+	AggregateKey            string
 	RequestedSourceRevision int64
 	RequestedTargetDigest   string
 	Outcome                 ScopeSourceOutcome
