@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"regexp"
 	"strings"
 	"time"
 
@@ -56,18 +55,16 @@ func ParseClientStatus(value string) (ClientStatus, error) {
 	return s, nil
 }
 
-var canonicalUUIDv4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-
 type ClientID string
 
 func ParseClientID(value string) (ClientID, error) {
-	if !canonicalUUIDv4.MatchString(value) {
+	if !shared.IsCanonicalUUIDv4(value) {
 		return "", ErrInvalidOAuthClientID
 	}
 	return ClientID(value), nil
 }
 func (id ClientID) String() string { return string(id) }
-func (id ClientID) IsValid() bool  { return canonicalUUIDv4.MatchString(string(id)) }
+func (id ClientID) IsValid() bool  { return shared.IsCanonicalUUIDv4(string(id)) }
 
 type SecretDigest struct{ value [32]byte }
 

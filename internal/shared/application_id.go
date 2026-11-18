@@ -1,6 +1,9 @@
 package shared
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // ApplicationID is the UUIDv7 identity shared by capabilities that belong to
 // one Application.
@@ -50,3 +53,10 @@ func IsUUIDv7(value string) bool {
 func isHex(value byte) bool {
 	return value >= '0' && value <= '9' || value >= 'a' && value <= 'f' || value >= 'A' && value <= 'F'
 }
+
+// IsCanonicalUUIDv4 verifies the lowercase RFC 4122 form used by OAuth clients.
+func IsCanonicalUUIDv4(value string) bool {
+	return canonicalUUIDv4.MatchString(value)
+}
+
+var canonicalUUIDv4 = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)

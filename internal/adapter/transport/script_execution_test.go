@@ -41,7 +41,7 @@ func TestScriptExecutionProof_UCAPP053_BRSCR030(t *testing.T) {
 		t.Fatal(err)
 	}
 	claims := map[string]any{"iss": "https://auth.example.edu", "aud": "iwut-app-center", "purpose": "SCRIPT_EXECUTION",
-		"sub": "tester", "client_id": versionID, "application_id": appID, "application_version_id": appVersionID,
+		"sub": "tester", "client_id": "a1dc8ceb-e935-4d07-894a-94c4f05647ed", "application_id": appID, "application_version_id": appVersionID,
 		"publication_revision": 3, "profile_revision_id": appVersionID, "grant_id": "grant", "grant_revision": 2,
 		"grant_revocation_epoch": 1, "channel": "TEST", "rpc_api_major": 1, "client_authorization_epoch": 2,
 		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(5 * time.Second).Unix(), "jti": "jti",
@@ -74,6 +74,18 @@ func TestScriptExecutionProof_UCAPP053_BRSCR030(t *testing.T) {
 		t.Fatalf("mismatched selectors accessed storage: %v", err)
 	}
 	request.VersionId = versionID
+
+	wrongClientClaims := make(map[string]any, len(claims))
+	for name, value := range claims {
+		wrongClientClaims[name] = value
+	}
+	wrongClientClaims["client_id"] = versionID
+	wrongClient := options
+	wrongClient.claims = wrongClientClaims
+	if result, err := call(metadata.Pairs("x-iwut-delegation", signToken(t, wrongClient))); result != nil ||
+		status.Code(err) != codes.NotFound || reader.calls != 0 {
+		t.Fatalf("UUIDv7 OAuth client claim accessed storage: %v", err)
+	}
 	if result, err := call(verified); err != nil || result.GetContentText() != text || reader.calls != 1 {
 		t.Fatalf("failed to read signed exact content: %v", err)
 	}

@@ -156,7 +156,7 @@ func (h *ScriptDistribution) ReadExecutionContent(ctx context.Context, authoriza
 		return empty, domain.ErrDistributionUnavailable
 	}
 	if authorization.Target.Validate() != nil || authorization.Descriptor.Validate() != nil ||
-		!authorization.Subject.IsValid() || !shared.IsUUIDv7(authorization.ClientID) ||
+		!authorization.Subject.IsValid() || !shared.IsCanonicalUUIDv4(authorization.ClientID) ||
 		!shared.IsUUIDv7(authorization.ProfileRevisionID) || authorization.ClientEpoch < 1 ||
 		authorization.SourceRevision < 1 || !shared.ValidScriptDigest(authorization.SourceDigest) {
 		return empty, domain.ErrScriptContentUnavailable
