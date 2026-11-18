@@ -141,6 +141,9 @@ func (r *ScriptVersionRepository) SubmitDraft(ctx context.Context, cmd port.Subm
 		if err := r.insertAudit(tx, next, scriptDraftSubmitted); err != nil {
 			return domain.Submission{}, err
 		}
+		if err := setScriptResourceScope(tx, r.database, resource, nil, true, at); err != nil {
+			return domain.Submission{}, err
+		}
 		return domain.Submission{
 			ReviewID: review.ID, State: next.State, Revision: next.Revision,
 			SubmittedAt: review.SubmittedAt, PolicyVersion: review.Policy.Version,

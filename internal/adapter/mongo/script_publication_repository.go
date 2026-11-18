@@ -309,6 +309,11 @@ func (r *ScriptPublicationRepository) ApplyPublication(ctx context.Context, cmd 
 		if _, err := r.db.Collection(scriptPublicationEventsCollection).InsertOne(tx, event); err != nil {
 			return empty, err
 		}
+		if cmd.Action != domain.ClearScriptHead {
+			if err := updateScriptScopeAvailability(tx, r.db, cmd.ResourceID, next.Availability == domain.DistributionAvailable, at); err != nil {
+				return empty, err
+			}
+		}
 		return domain.PublicationResult{State: next, Event: &domain.PublicationEvent{ID: cmd.EventID, ResourceID: cmd.ResourceID,
 			Action: cmd.Action, Revision: revision, Version: target, Actor: cmd.Actor, At: at, Reason: reason}}, nil
 	})

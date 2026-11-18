@@ -32,8 +32,8 @@ func TestSupportsTransactions(t *testing.T) {
 func TestRequiredMigrationRecorded(t *testing.T) {
 	t.Parallel()
 
-	if RequiredMigrationID != "0044_script_authoring" {
-		t.Fatalf("RequiredMigrationID = %q, want 0044_script_authoring", RequiredMigrationID)
+	if RequiredMigrationID != "0045_script_scope_sources" {
+		t.Fatalf("RequiredMigrationID = %q, want 0045_script_scope_sources", RequiredMigrationID)
 	}
 	if requiredMigrationRecorded(nil) {
 		t.Fatal("empty ledger must not satisfy the required migration")

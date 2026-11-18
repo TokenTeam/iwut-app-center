@@ -1,0 +1,211 @@
+package mongo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/google/uuid"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	dm "go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"iwut-app-center/internal/script/domain"
+	"iwut-app-center/internal/script/port"
+)
+
+const (
+	scriptScopeSources    = "script_scope_sources"
+	scriptScopeOperations = "script_scope_operations"
+)
+
+type scriptScopeSourceDocument struct {
+	Key                  string                 `bson:"_id"`
+	OperationID          string                 `bson:"operationId"`
+	Target               port.ScopeSourceTarget `bson:"target"`
+	ConfirmedRevision    int64                  `bson:"confirmedSourceRevision,omitempty"`
+	ConfirmedDigest      string                 `bson:"confirmedTargetDigest,omitempty"`
+	ConfirmedOperationID string                 `bson:"confirmedOperationId,omitempty"`
+}
+
+type scriptScopeOperationDocument struct {
+	ID       string                 `bson:"_id"`
+	Target   port.ScopeSourceTarget `bson:"target"`
+	Attempts int64                  `bson:"attempts"`
+	Token    string                 `bson:"leaseToken,omitempty"`
+}
+
+func scriptScopeKey(target port.ScopeSourceTarget) string {
+	if target.Kind == port.ContentRegistration {
+		return string(target.Kind) + ":" + target.ResourceID + ":" + target.Format + ":" + target.Digest
+	}
+	return string(target.Kind) + ":" + target.ResourceID
+}
+
+func enqueueScriptScopeSource(ctx context.Context, db *dm.Database, target port.ScopeSourceTarget, at time.Time) error {
+	id, err := uuid.NewRandom()
+	if err != nil {
+		return err
+	}
+	key := scriptScopeKey(target)
+	current := scriptScopeSourceDocument{Key: key, OperationID: id.String(), Target: target}
+	filter := bson.M{"_id": key, "target.sourcerevision": target.SourceRevision - 1}
+	result, err := db.Collection(scriptScopeSources).ReplaceOne(ctx, filter, current, options.Replace().SetUpsert(target.SourceRevision == 1))
+	if err != nil {
+		return fmt.Errorf("write script scope target: %w", err)
+	}
+	if result.ModifiedCount+result.UpsertedCount != 1 {
+		return domain.ErrInternal
+	}
+	_, err = db.Collection(scriptScopeOperations).InsertOne(ctx, bson.M{
+		"_id": id.String(), "target": target, "status": "PENDING", "attempts": int64(0),
+		"nextAttemptAt": at, "leaseUntil": at,
+	})
+	return err
+}
+
+// setScriptResourceScope runs inside the transaction that changes its source
+// facts. Only submission may create a scope for a previously private resource.
+func setScriptResourceScope(ctx context.Context, db *dm.Database, resource domain.Resource, available *bool, create bool, at time.Time) error {
+	id := string(resource.ID)
+	target := port.ScopeSourceTarget{Kind: port.ResourceState, ResourceID: id, ScopeName: "script." + id,
+		SourceRevision: 1, DisplayName: resource.Metadata.Name, Description: resource.Metadata.Purpose, SourceRequestable: true}
+	var prior scriptScopeSourceDocument
+	err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": scriptScopeKey(target)}).Decode(&prior)
+	switch {
+	case err == nil:
+		target.SourceRevision = prior.Target.SourceRevision
+		target.SourceAvailable = prior.Target.SourceAvailable
+	case errors.Is(err, dm.ErrNoDocuments):
+		if !create {
+			return nil
+		}
+	default:
+		return err
+	}
+	if available != nil {
+		target.SourceAvailable = *available
+	}
+	if err == nil {
+		if target == prior.Target {
+			return nil
+		}
+		if target.SourceRevision < 1 || target.SourceRevision == math.MaxInt64 {
+			return domain.ErrInternal
+		}
+		target.SourceRevision++
+	}
+	return enqueueScriptScopeSource(ctx, db, target, at)
+}
+
+func registerScriptScopeContent(ctx context.Context, db *dm.Database, version domain.Version, review domain.Review, decision domain.Decision) error {
+	id := string(version.ResourceID)
+	target := port.ScopeSourceTarget{Kind: port.ContentRegistration, ScopeName: "script." + id, ResourceID: id, SourceRevision: 1,
+		Format: version.Content.Format, Digest: version.Content.Digest, ByteLength: int64(len(version.Content.Text)),
+		FirstApprovedVersionID: string(version.ID), ApprovedReviewID: string(review.ID), ApprovedDecisionID: decision.ID}
+	// A real write serializes approvals of identical content from two versions.
+	locked, err := db.Collection(scriptAvailabilityCollection).UpdateOne(ctx,
+		bson.M{"resourceId": id, "coordinationRevision": bson.M{"$lt": int64(math.MaxInt64)}},
+		bson.M{"$inc": bson.M{"coordinationRevision": int64(1)}})
+	if err != nil {
+		return err
+	}
+	if locked.ModifiedCount != 1 {
+		return domain.ErrInternal
+	}
+	var prior scriptScopeSourceDocument
+	err = db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": scriptScopeKey(target)}).Decode(&prior)
+	if err == nil {
+		if prior.Target.ByteLength != target.ByteLength || prior.Target.ScopeName != target.ScopeName ||
+			prior.Target.Kind != target.Kind || prior.Target.ResourceID != id ||
+			prior.Target.Format != target.Format || prior.Target.Digest != target.Digest || prior.Target.SourceRevision != 1 {
+			return domain.ErrInternal
+		}
+		return nil
+	}
+	if !errors.Is(err, dm.ErrNoDocuments) {
+		return err
+	}
+	return enqueueScriptScopeSource(ctx, db, target, decision.At)
+}
+
+func updateScriptScopeAvailability(ctx context.Context, db *dm.Database, id domain.ResourceID, available bool, at time.Time) error {
+	if available {
+		err := db.Collection(scriptPublishedVersionsCollection).FindOne(ctx, bson.M{"resourceId": id},
+			options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+		if err != nil && !errors.Is(err, dm.ErrNoDocuments) {
+			return err
+		}
+		available = err == nil
+	}
+	resource, err := loadScriptResource(ctx, db, id)
+	if err != nil {
+		return err
+	}
+	return setScriptResourceScope(ctx, db, resource, &available, false, at)
+}
+
+type ScriptScopeSourceRepository struct {
+	db *dm.Database
+}
+
+var _ port.ScopeSourceRepository = (*ScriptScopeSourceRepository)(nil)
+
+func NewScriptScopeSourceRepository(db *dm.Database) *ScriptScopeSourceRepository {
+	return &ScriptScopeSourceRepository{db: db}
+}
+
+func (r *ScriptScopeSourceRepository) ClaimScopeSource(ctx context.Context, now time.Time) (*port.ScopeSourceLease, error) {
+	token, err := uuid.NewRandom()
+	if err != nil {
+		return nil, err
+	}
+	var doc scriptScopeOperationDocument
+	filter := bson.M{"status": "PENDING", "nextAttemptAt": bson.M{"$lte": now}, "leaseUntil": bson.M{"$lte": now}}
+	update := bson.M{"$set": bson.M{"leaseToken": token.String(), "leaseUntil": now.Add(30 * time.Second)}, "$inc": bson.M{"attempts": int64(1)}}
+	err = r.db.Collection(scriptScopeOperations).FindOneAndUpdate(ctx, filter, update,
+		options.FindOneAndUpdate().SetReturnDocument(options.After).SetSort(bson.D{{Key: "nextAttemptAt", Value: 1}, {Key: "_id", Value: 1}})).Decode(&doc)
+	if errors.Is(err, dm.ErrNoDocuments) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &port.ScopeSourceLease{Operation: port.ScopeSourceOperation{ID: doc.ID, Target: doc.Target}, Token: doc.Token, Attempts: doc.Attempts}, nil
+}
+
+func (r *ScriptScopeSourceRepository) CompleteScopeSource(ctx context.Context, lease port.ScopeSourceLease, receipt port.ScopeSourceReceipt, now time.Time) error {
+	_, err := withScriptTransaction(ctx, r.db, func(tx context.Context) (bool, error) {
+		result, err := r.updateScopeTask(tx, lease, bson.M{"status": "COMPLETE", "receipt": receipt, "lastAttemptAt": now})
+		if err != nil {
+			return false, err
+		}
+		if result.MatchedCount == 0 || receipt.Outcome == port.ScopeSourceSuperseded {
+			return false, nil
+		}
+		target := lease.Operation.Target
+		filter := bson.M{"_id": scriptScopeKey(target), "target.sourcerevision": receipt.SourceRevision, "operationId": lease.Operation.ID}
+		_, err = r.db.Collection(scriptScopeSources).UpdateOne(tx, filter, bson.M{"$set": bson.M{
+			"confirmedSourceRevision": receipt.SourceRevision, "confirmedTargetDigest": receipt.TargetDigest, "confirmedOperationId": receipt.OperationID,
+		}})
+		return err == nil, err
+	})
+	return err
+}
+
+func (r *ScriptScopeSourceRepository) FailScopeSource(ctx context.Context, lease port.ScopeSourceLease, failure string, now, retryAt time.Time, terminal bool) error {
+	status := "PENDING"
+	if terminal {
+		status = "BLOCKED"
+	}
+	_, err := r.updateScopeTask(ctx, lease, bson.M{"status": status, "failureClass": failure, "lastAttemptAt": now, "nextAttemptAt": retryAt})
+	return err
+}
+
+func (r *ScriptScopeSourceRepository) updateScopeTask(ctx context.Context, lease port.ScopeSourceLease, set bson.M) (*dm.UpdateResult, error) {
+	return r.db.Collection(scriptScopeOperations).UpdateOne(ctx,
+		bson.M{"_id": lease.Operation.ID, "status": "PENDING", "leaseToken": lease.Token},
+		bson.M{"$set": set, "$unset": bson.M{"leaseToken": ""}, "$min": bson.M{"leaseUntil": set["lastAttemptAt"]}})
+}

@@ -81,6 +81,11 @@ func (r *ScriptVersionRepository) DecideReview(ctx context.Context, command port
 			}
 			out.Cascade = &domain.CascadeProgress{TaskID: task.TaskID, Status: task.Status, Total: task.Total, ObservedAt: at}
 		}
+		if next.State == domain.VersionApproved {
+			if err := registerScriptScopeContent(tx, r.database, next, review, decision); err != nil {
+				return empty, err
+			}
+		}
 		return out, nil
 	})
 }

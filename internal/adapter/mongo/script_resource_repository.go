@@ -130,6 +130,9 @@ func (r *ScriptResourceRepository) ReplaceResourceMetadata(ctx context.Context, 
 		if err := r.insertAudit(tx, next, scriptResourceMetadataReplaced); err != nil {
 			return domain.Resource{}, err
 		}
+		if err := setScriptResourceScope(tx, r.database, next, nil, false, at); err != nil {
+			return domain.Resource{}, err
+		}
 		return next, nil
 	})
 }
