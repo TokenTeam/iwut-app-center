@@ -18,7 +18,7 @@ trap uc053_cleanup EXIT
 
 auth_image="${AUTH_CENTER_IMAGE:?set the final local Auth image}"
 app_image="${APP_CENTER_LOCAL_IMAGE:?set the final local App image}"
-expected_api=72df5b01bdca531889f09429361f863b5a2bd392
+expected_api="$(git rev-parse HEAD:api)"
 [[ -n "${auth_image}" ]] || { echo "AUTH_CENTER_IMAGE must not be empty" >&2; exit 1; }
 for tool in openssl base64 sha256sum; do command -v "${tool}" >/dev/null || { echo "Missing ${tool}" >&2; exit 1; }; done
 
@@ -53,7 +53,7 @@ password_blocklist_sha="$(sha256sum "${temporary_dir}/password-blocklist.txt" | 
 
 app_image_id="$(docker image inspect --format '{{.Id}}' "${app_image}")"
 for image in "${auth_image}" "${app_image}"; do
-  wanted_api="${expected_api}"
+  wanted_api="${UC053_EXPECTED_AUTH_API:-${expected_api}}"
   if [[ "${image}" == "${app_image}" ]]; then wanted_api="${UC053_EXPECTED_APP_API:-${expected_api}}"; fi
   actual_api="$(docker image inspect --format '{{if index .Config.Labels "iwut.api.revision"}}{{index .Config.Labels "iwut.api.revision"}}{{else}}{{index .Config.Labels "io.iwut.api.revision"}}{{end}}' "${image}")"
   [[ "${actual_api}" == "${wanted_api}" ]] || { echo "Wrong or missing API revision label for ${image}" >&2; exit 1; }
