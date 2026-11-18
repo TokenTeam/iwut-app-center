@@ -90,4 +90,6 @@ type ScopeSourceRepository interface {
 	ClaimScopeSource(context.Context, time.Time) (*ScopeSourceLease, error)
 	CompleteScopeSource(context.Context, ScopeSourceLease, ScopeSourceReceipt, time.Time) error
 	FailScopeSource(context.Context, ScopeSourceLease, string, time.Time, time.Time, bool) error
+	ListConfirmedScopeSources(context.Context, string, int64) ([]ScopeSourceOperation, error)
+	InvalidateScopeSource(context.Context, ScopeSourceOperation, string, time.Time) error
 }

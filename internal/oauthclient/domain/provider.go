@@ -69,10 +69,11 @@ func NewApplicationDisplay(profileRevisionID, displayName string, description, i
 }
 
 type RuntimeVersion struct {
-	VersionID           string
-	PublicationRevision int64
-	ProfileRevisionID   string
-	AdminAuthID         shared.AuthID
+	VersionID            string
+	PublicationRevision  int64
+	ProfileRevisionID    string
+	AdminAuthID          shared.AuthID
+	ScriptBindingsDigest string
 }
 
 func (version RuntimeVersion) IsValid() bool {
@@ -80,6 +81,9 @@ func (version RuntimeVersion) IsValid() bool {
 }
 
 func (version RuntimeVersion) Equal(other RuntimeVersion) bool {
+	if version.ScriptBindingsDigest == ScriptBindingsDigest(nil) && other.ScriptBindingsDigest == "" {
+		other.ScriptBindingsDigest = version.ScriptBindingsDigest
+	}
 	return version == other
 }
 
@@ -97,6 +101,7 @@ type RuntimeConfiguration struct {
 	RedirectURIs         []string
 	RequiredScopes       []string
 	OptionalScopes       []string
+	ScriptBindings       []RuntimeScriptBinding
 	Display              ApplicationDisplay
 	ObservedAt           time.Time
 	ValidUntil           time.Time
@@ -106,7 +111,8 @@ func (runtime *RuntimeConfiguration) Version() RuntimeVersion {
 	if runtime == nil {
 		return RuntimeVersion{}
 	}
-	return RuntimeVersion{runtime.VersionID, runtime.PublicationRevision, runtime.Display.ProfileRevisionID, runtime.AdminAuthID}
+	return RuntimeVersion{VersionID: runtime.VersionID, PublicationRevision: runtime.PublicationRevision,
+		ProfileRevisionID: runtime.Display.ProfileRevisionID, AdminAuthID: runtime.AdminAuthID, ScriptBindingsDigest: ScriptBindingsDigest(runtime.ScriptBindings)}
 }
 
 func NewRuntimeConfiguration(configuration *ClientConfiguration, major int32, admin shared.AuthID, versionID string, publicationRevision int64, redirects, required, optional []string, display ApplicationDisplay, observedAt time.Time) (*RuntimeConfiguration, error) {

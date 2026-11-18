@@ -78,6 +78,21 @@ func (repository *ApplicationReviewDecisionRepository) LoadDecisionCandidate(
 	return candidate, nil
 }
 
+// CheckApprovalScriptDependencies distinguishes pending scripts from catalog
+// errors before external preflight. The decision transaction checks them again.
+func (repository *ApplicationReviewDecisionRepository) CheckApprovalScriptDependencies(ctx context.Context, review *reviewdomain.ApplicationReview) error {
+	if len(review.ScriptDependencies()) == 0 {
+		return nil
+	}
+	_, err := withScriptTransaction(ctx, repository.database, func(tx context.Context) (bool, error) {
+		if _, err := verifyScriptApprovals(tx, repository.database, review.ReviewID().String(), review.ApplicationID().String(), review.VersionID().String(), review.ScriptDependencies()); err != nil {
+			return false, err
+		}
+		return true, requireApprovedScriptScopeSources(tx, repository.database, review, false)
+	})
+	return err
+}
+
 func (repository *ApplicationReviewDecisionRepository) Decide(
 	ctx context.Context,
 	candidate *reviewdomain.ApplicationReviewDecisionCandidate,
@@ -219,6 +234,9 @@ func (repository *ApplicationReviewDecisionRepository) decideTransaction(
 		}
 		facts, err := verifyScriptApprovals(ctx, repository.database, reviewID.String(), applicationID.String(), versionID.String(), currentReview.ScriptDependencies())
 		if err != nil {
+			return nil, err
+		}
+		if err := requireApprovedScriptScopeSources(ctx, repository.database, currentReview, true); err != nil {
 			return nil, err
 		}
 		decision, err = reviewdomain.NewApprovedDecision(decision.ReviewPolicyVersion(), decision.ConfirmedCheckIDs(), decision.Reason(),

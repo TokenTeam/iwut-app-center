@@ -2,6 +2,8 @@ package transport
 
 import (
 	"context"
+	"strings"
+	"unicode/utf8"
 
 	queryv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_review_query"
 	versionv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_version"
@@ -11,18 +13,44 @@ import (
 	versiondomain "iwut-app-center/internal/version/domain"
 )
 
-func scriptReferencesFromRequest(input *versionv1.ScriptReferences) ([]shared.ScriptReference, error) {
-	if input == nil || len(input.Items) > shared.MaxScriptReferences || len(input.ProtoReflect().GetUnknown()) != 0 {
-		return nil, shared.ErrInvalidScriptReferences
+func scopesFromRequest(input *versionv1.ApplicationScopeDeclarations) (required, optional []string, refs []shared.ScriptReference, err error) {
+	if input == nil || len(input.ProtoReflect().GetUnknown()) != 0 || len(input.Required)+len(input.Optional) > 32 {
+		return nil, nil, nil, versiondomain.ErrInvalidApplicationScope
 	}
-	items := make([]shared.ScriptReference, len(input.Items))
-	for i, ref := range input.Items {
-		if ref == nil || len(ref.ProtoReflect().GetUnknown()) != 0 {
-			return nil, shared.ErrInvalidScriptReferences
+	for _, group := range []struct {
+		source []*versionv1.ApplicationScopeDeclaration
+		names  *[]string
+	}{{input.Required, &required}, {input.Optional, &optional}} {
+		for _, item := range group.source {
+			if item == nil || len(item.ProtoReflect().GetUnknown()) != 0 {
+				return nil, nil, nil, versiondomain.ErrInvalidApplicationScope
+			}
+			switch declaration := item.Declaration.(type) {
+			case *versionv1.ApplicationScopeDeclaration_ScopeName:
+				name := declaration.ScopeName
+				if name == "" || len(name) > 128 || !utf8.ValidString(name) || strings.TrimSpace(name) != name || strings.HasPrefix(name, "script.") {
+					return nil, nil, nil, versiondomain.ErrInvalidApplicationScope
+				}
+				*group.names = append(*group.names, name)
+			case *versionv1.ApplicationScopeDeclaration_Script:
+				script := declaration.Script
+				ref := script.GetResourceRef()
+				resource := ref.GetScriptResource()
+				if script == nil || ref == nil || resource == nil || len(script.ProtoReflect().GetUnknown()) != 0 ||
+					len(ref.ProtoReflect().GetUnknown()) != 0 || len(resource.ProtoReflect().GetUnknown()) != 0 ||
+					script.ScopeName != "script."+resource.ResourceId || !shared.IsUUIDv7(resource.ResourceId) ||
+					!shared.IsUUIDv7(script.VersionId) || strings.ToLower(resource.ResourceId) != resource.ResourceId || strings.ToLower(script.VersionId) != script.VersionId {
+					return nil, nil, nil, shared.ErrInvalidScriptReferences
+				}
+				*group.names = append(*group.names, script.ScopeName)
+				refs = append(refs, shared.ScriptReference{ResourceID: resource.ResourceId, VersionID: script.VersionId})
+			default:
+				return nil, nil, nil, versiondomain.ErrInvalidApplicationScope
+			}
 		}
-		items[i] = shared.ScriptReference{ResourceID: ref.ScriptResourceId, VersionID: ref.ScriptVersionId}
 	}
-	return items, nil
+	refs, err = shared.NormalizeScriptReferences(refs)
+	return required, optional, refs, err
 }
 
 func scriptReferencesResponse(refs []shared.ScriptReference) *versionv1.ScriptReferences {

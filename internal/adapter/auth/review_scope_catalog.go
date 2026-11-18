@@ -14,10 +14,11 @@ import (
 // review capability's narrow port. It does not introduce another catalog.
 type ReviewScopeCatalog struct {
 	cache *ScopeCatalogCache
+	items *GRPCDraftScopeCatalog
 }
 
-func NewReviewScopeCatalog(cache *ScopeCatalogCache) *ReviewScopeCatalog {
-	return &ReviewScopeCatalog{cache: cache}
+func NewReviewScopeCatalog(cache *ScopeCatalogCache, items *GRPCDraftScopeCatalog) *ReviewScopeCatalog {
+	return &ReviewScopeCatalog{cache: cache, items: items}
 }
 
 func (catalog *ReviewScopeCatalog) EnsureAllRequestable(
@@ -31,7 +32,11 @@ func (catalog *ReviewScopeCatalog) EnsureAllRequestable(
 	for index, scope := range scopes {
 		values[index] = versiondomain.ScopeName(scope)
 	}
-	revision, err := catalog.cache.EnsureAllRequestable(ctx, values)
+	ordinary, err := catalog.items.validateScriptItems(ctx, values, false)
+	var revision versionport.ScopeCatalogRevision
+	if err == nil {
+		revision, err = catalog.cache.EnsureAllRequestable(ctx, ordinary)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, versionport.ErrScopeNotRequestable):

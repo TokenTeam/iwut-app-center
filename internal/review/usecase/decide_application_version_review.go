@@ -190,6 +190,9 @@ func (handler *DecideApplicationVersionReviewHandler) Handle(
 		// command remains the subject of the final conflict-of-interest recheck.
 		return handler.decide(ctx, candidate, identity.AuthID, decision)
 	}
+	if err := handler.repository.CheckApprovalScriptDependencies(ctx, candidate.Review()); err != nil {
+		return nil, mapDecisionRepositoryError(err)
+	}
 	redirects := snapshot.OAuthRedirects()
 	if err := handler.oauthPolicy.Validate(redirects.PKCERedirectURIs(), redirects.ConfidentialRedirectURIs()); err != nil {
 		if errors.Is(err, port.ErrOAuthRedirectNotReviewable) {

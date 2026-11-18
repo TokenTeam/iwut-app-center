@@ -27,6 +27,10 @@ var (
 
 type ScopeCatalogRevision int64
 
+type DraftScopeCatalog interface {
+	ValidateDraftScopes(context.Context, []domain.ScopeName) error
+}
+
 type ScopeCatalog interface {
 	EnsureAllRequestable(ctx context.Context, scopes []domain.ScopeName) (ScopeCatalogRevision, error)
 }

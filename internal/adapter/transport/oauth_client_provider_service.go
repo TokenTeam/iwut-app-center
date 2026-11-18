@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	oauthclientv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/oauth_client"
+	scope "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -79,7 +80,7 @@ func (service *OAuthClientProviderService) ResolveAuthorizationContext(ctx conte
 	if expected == nil {
 		return nil, providerTransportError(ctx, domain.ErrInvalidOAuthProviderRequest)
 	}
-	result, err := service.handlers.ResolveAuthorizationContext(ctx, domain.ClientID(request.GetClientId()), shared.AuthID(request.GetAuthId()), channel, request.GetRpcApiMajor(), request.GetExpectedRegistrationRevision(), domain.RuntimeVersion{VersionID: expected.GetVersionId(), PublicationRevision: expected.GetPublicationRevision(), ProfileRevisionID: expected.GetProfileRevisionId(), AdminAuthID: shared.AuthID(expected.GetAdminAuthId())})
+	result, err := service.handlers.ResolveAuthorizationContext(ctx, domain.ClientID(request.GetClientId()), shared.AuthID(request.GetAuthId()), channel, request.GetRpcApiMajor(), request.GetExpectedRegistrationRevision(), domain.RuntimeVersion{VersionID: expected.GetVersionId(), PublicationRevision: expected.GetPublicationRevision(), ProfileRevisionID: expected.GetProfileRevisionId(), AdminAuthID: shared.AuthID(expected.GetAdminAuthId()), ScriptBindingsDigest: expected.GetScriptBindingsDigest()})
 	if err != nil {
 		return nil, providerTransportError(ctx, err)
 	}
@@ -138,7 +139,13 @@ func runtimeResource(runtime *domain.RuntimeConfiguration) *oauthclientv1.Runtim
 	if runtime == nil {
 		return nil
 	}
-	return &oauthclientv1.RuntimeConfiguration{ClientId: runtime.ClientID.String(), ApplicationId: runtime.ApplicationID.String(), Type: clientTypeResource(runtime.Type), Channel: oauthChannelResource(runtime.Channel), RpcApiMajor: runtime.RPCAPIMajor, RegistrationRevision: runtime.RegistrationRevision, AuthorizationEpoch: runtime.AuthorizationEpoch, AdminAuthId: runtime.AdminAuthID.String(), VersionId: runtime.VersionID, PublicationRevision: runtime.PublicationRevision, RedirectUris: append([]string(nil), runtime.RedirectURIs...), RequiredScopes: append([]string(nil), runtime.RequiredScopes...), OptionalScopes: append([]string(nil), runtime.OptionalScopes...), Display: displayResource(runtime.Display), ObservedAt: timestamppb.New(runtime.ObservedAt), ValidUntil: timestamppb.New(runtime.ValidUntil)}
+	bindings := make([]*scope.RuntimeScriptBinding, 0, len(runtime.ScriptBindings))
+	for _, b := range runtime.ScriptBindings {
+		bindings = append(bindings, &scope.RuntimeScriptBinding{ScopeName: b.ScopeName, VersionId: b.VersionID, ContentFormat: b.Format,
+			Digest: b.Digest, ByteLength: b.ByteLength, SourceRevision: b.SourceRevision, TargetDigest: b.TargetDigest,
+			ResourceRef: &scope.ResourceRef{Resource: &scope.ResourceRef_ScriptResource{ScriptResource: &scope.ScriptResourceRef{ResourceId: b.ResourceID}}}})
+	}
+	return &oauthclientv1.RuntimeConfiguration{ScriptBindings: bindings, ClientId: runtime.ClientID.String(), ApplicationId: runtime.ApplicationID.String(), Type: clientTypeResource(runtime.Type), Channel: oauthChannelResource(runtime.Channel), RpcApiMajor: runtime.RPCAPIMajor, RegistrationRevision: runtime.RegistrationRevision, AuthorizationEpoch: runtime.AuthorizationEpoch, AdminAuthId: runtime.AdminAuthID.String(), VersionId: runtime.VersionID, PublicationRevision: runtime.PublicationRevision, RedirectUris: append([]string(nil), runtime.RedirectURIs...), RequiredScopes: append([]string(nil), runtime.RequiredScopes...), OptionalScopes: append([]string(nil), runtime.OptionalScopes...), Display: displayResource(runtime.Display), ObservedAt: timestamppb.New(runtime.ObservedAt), ValidUntil: timestamppb.New(runtime.ValidUntil)}
 }
 
 func displayResource(display domain.ApplicationDisplay) *oauthclientv1.ApplicationDisplay {

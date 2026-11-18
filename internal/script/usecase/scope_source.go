@@ -49,6 +49,43 @@ func (w *ScopeSourceWorker) RunOne(ctx context.Context, now time.Time) (bool, er
 	return true, w.repository.CompleteScopeSource(ctx, *lease, receipt, now)
 }
 
+// ReconcileConfirmed checks bounded, keyset-ordered pages without rewriting Auth
+// from a read result. The exact original operation is the evidence for each item.
+func (w *ScopeSourceWorker) ReconcileConfirmed(ctx context.Context, after string, now time.Time) (string, error) {
+	const pageSize = 16
+	page, err := w.repository.ListConfirmedScopeSources(ctx, after, pageSize)
+	if err != nil {
+		return after, err
+	}
+	for _, operation := range page {
+		requestDigest, targetDigest, err := w.digests.Digests(operation)
+		if err != nil {
+			return after, err
+		}
+		attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
+		receipt, err := w.authority.GetScopeSourceOperation(attempt, operation.ID)
+		cancel()
+		switch {
+		case errors.Is(err, port.ErrScopeSourceReceiptNotFound):
+			err = w.repository.InvalidateScopeSource(ctx, operation, "RECEIPT_LOST", now)
+		case errors.Is(err, port.ErrScopeSourceConflict):
+			err = w.repository.InvalidateScopeSource(ctx, operation, "SOURCE_CONFLICT", now)
+		case err == nil:
+			if receipt.Outcome == port.ScopeSourceSuperseded || !validScopeSourceReceipt(operation, requestDigest, targetDigest, receipt) {
+				err = w.repository.InvalidateScopeSource(ctx, operation, "INVALID_RECEIPT", now)
+			}
+		}
+		if err != nil {
+			return after, err
+		}
+		after = operation.Target.AggregateKey()
+	}
+	if len(page) < pageSize {
+		return "", nil
+	}
+	return after, nil
+}
+
 func validScopeSourceReceipt(operation port.ScopeSourceOperation, requestDigest, targetDigest string, receipt port.ScopeSourceReceipt) bool {
 	target := operation.Target
 	if receipt.OperationID != operation.ID || receipt.RequestDigest != requestDigest ||

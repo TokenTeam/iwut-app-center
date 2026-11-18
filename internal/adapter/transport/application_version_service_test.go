@@ -144,15 +144,14 @@ func updatedApplicationVersion(t *testing.T, adminID string, createdAt time.Time
 
 func versionRequest() *applicationversionv1.CreateApplicationVersionRequest {
 	return &applicationversionv1.CreateApplicationVersionRequest{
-		ScriptReferences:          &applicationversionv1.ScriptReferences{},
+
 		ApplicationId:             testApplicationID,
 		VersionLabel:              "v1.0.0",
 		LaunchUrl:                 "https://example.edu/app",
 		RpcApiMinVersion:          3,
 		RpcApiMaxVersionExclusive: 5,
 		RequiredCapabilities:      []string{"user.profile.v1"},
-		RequiredScopes:            []string{"profile.basic"},
-		OptionalScopes:            []string{"schedule.read"},
+		Scopes:                    scopeDeclarationFixture(),
 	}
 }
 
@@ -231,14 +230,13 @@ func updateVersionRequest() *applicationversionv1.UpdateApplicationVersionReques
 		VersionId:        testApplicationVersionID,
 		ExpectedRevision: 1,
 		Replacement: &applicationversionv1.DraftApplicationVersionReplacement{
-			ScriptReferences:          &applicationversionv1.ScriptReferences{},
+
 			VersionLabel:              "v1.1.0",
 			LaunchUrl:                 "http://192.168.1.20:8081/",
 			RpcApiMinVersion:          3,
 			RpcApiMaxVersionExclusive: 6,
 			RequiredCapabilities:      []string{"user.profile.v1", "camera.read.v1"},
-			RequiredScopes:            []string{"profile.basic"},
-			OptionalScopes:            []string{"schedule.read"},
+			Scopes:                    scopeDeclarationFixture(),
 		},
 	}
 }
@@ -329,5 +327,12 @@ func TestApplicationVersionService_UCAPP035_GRPCMinimalResponseAndErrors(t *test
 		if current.Code() != test.code || errorReason(current) != test.reason || strings.Contains(current.Message(), "private-db") {
 			t.Fatalf("error=%v reason=%s", current, errorReason(current))
 		}
+	}
+}
+
+func scopeDeclarationFixture() *applicationversionv1.ApplicationScopeDeclarations {
+	return &applicationversionv1.ApplicationScopeDeclarations{
+		Required: []*applicationversionv1.ApplicationScopeDeclaration{{Declaration: &applicationversionv1.ApplicationScopeDeclaration_ScopeName{ScopeName: "profile.basic"}}},
+		Optional: []*applicationversionv1.ApplicationScopeDeclaration{{Declaration: &applicationversionv1.ApplicationScopeDeclaration_ScopeName{ScopeName: "schedule.read"}}},
 	}
 }

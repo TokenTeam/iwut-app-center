@@ -56,6 +56,7 @@ type SystemPrincipalResolver interface {
 // atomically writing the one-time decision together with the Version
 // lifecycle/audit transition.
 type ApplicationReviewDecisionRepository interface {
+	CheckApprovalScriptDependencies(context.Context, *domain.ApplicationReview) error
 	LoadDecisionCandidate(
 		ctx context.Context,
 		applicationID shared.ApplicationID,

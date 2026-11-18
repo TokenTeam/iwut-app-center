@@ -71,6 +71,10 @@ type fakeDecisionRepository struct {
 	decidedDecision   *domain.ApplicationReviewDecision
 }
 
+func (fake *fakeDecisionRepository) CheckApprovalScriptDependencies(context.Context, *domain.ApplicationReview) error {
+	return nil
+}
+
 func (fake *fakeDecisionRepository) LoadDecisionCandidate(
 	_ context.Context,
 	_ shared.ApplicationID,

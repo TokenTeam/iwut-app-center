@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,8 +14,10 @@ import (
 	dm "go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	reviewdomain "iwut-app-center/internal/review/domain"
 	"iwut-app-center/internal/script/domain"
 	"iwut-app-center/internal/script/port"
+	"iwut-app-center/internal/shared"
 )
 
 const (
@@ -88,6 +92,13 @@ func setScriptResourceScope(ctx context.Context, db *dm.Database, resource domai
 		if target.SourceRevision < 1 || target.SourceRevision == math.MaxInt64 {
 			return domain.ErrInternal
 		}
+		// Metadata changes invalidate the confirmation used by publication
+		// and approval. They must contend on the same real resource write.
+		if available == nil {
+			if err := lockScriptScopeResource(ctx, db, id); err != nil {
+				return err
+			}
+		}
 		target.SourceRevision++
 	}
 	return enqueueScriptScopeSource(ctx, db, target, at)
@@ -99,17 +110,11 @@ func registerScriptScopeContent(ctx context.Context, db *dm.Database, version do
 		Format: version.Content.Format, Digest: version.Content.Digest, ByteLength: int64(len(version.Content.Text)),
 		FirstApprovedVersionID: string(version.ID), ApprovedReviewID: string(review.ID), ApprovedDecisionID: decision.ID}
 	// A real write serializes approvals of identical content from two versions.
-	locked, err := db.Collection(scriptAvailabilityCollection).UpdateOne(ctx,
-		bson.M{"resourceId": id, "coordinationRevision": bson.M{"$lt": int64(math.MaxInt64)}},
-		bson.M{"$inc": bson.M{"coordinationRevision": int64(1)}})
-	if err != nil {
+	if err := lockScriptScopeResource(ctx, db, id); err != nil {
 		return err
 	}
-	if locked.ModifiedCount != 1 {
-		return domain.ErrInternal
-	}
 	var prior scriptScopeSourceDocument
-	err = db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": target.AggregateKey()}).Decode(&prior)
+	err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": target.AggregateKey()}).Decode(&prior)
 	if err == nil {
 		if prior.Target.ByteLength != target.ByteLength || prior.Target.ScopeName != target.ScopeName ||
 			prior.Target.Kind != target.Kind || prior.Target.ResourceID != id ||
@@ -122,6 +127,19 @@ func registerScriptScopeContent(ctx context.Context, db *dm.Database, version do
 		return err
 	}
 	return enqueueScriptScopeSource(ctx, db, target, decision.At)
+}
+
+func lockScriptScopeResource(ctx context.Context, db *dm.Database, id string) error {
+	locked, err := db.Collection(scriptAvailabilityCollection).UpdateOne(ctx,
+		bson.M{"resourceId": id, "coordinationRevision": bson.M{"$lt": int64(math.MaxInt64)}},
+		bson.M{"$inc": bson.M{"coordinationRevision": int64(1)}})
+	if err != nil {
+		return err
+	}
+	if locked.ModifiedCount != 1 {
+		return domain.ErrInternal
+	}
+	return nil
 }
 
 func updateScriptScopeAvailability(ctx context.Context, db *dm.Database, id domain.ResourceID, available bool, at time.Time) error {
@@ -138,6 +156,68 @@ func updateScriptScopeAvailability(ctx context.Context, db *dm.Database, id doma
 		return err
 	}
 	return setScriptResourceScope(ctx, db, resource, &available, false, at)
+}
+
+func confirmedScriptScope(ctx context.Context, db *dm.Database, descriptor domain.ScriptDescriptor) (scriptScopeSourceDocument, error) {
+	resource := port.ScopeSourceTarget{Kind: port.ResourceState, ResourceID: string(descriptor.ResourceID)}
+	content := port.ScopeSourceTarget{Kind: port.ContentRegistration, ResourceID: resource.ResourceID, Format: descriptor.Format, Digest: descriptor.Digest}
+	var resourceSource scriptScopeSourceDocument
+	for _, key := range []port.ScopeSourceTarget{resource, content} {
+		var found scriptScopeSourceDocument
+		err := db.Collection(scriptScopeSources).FindOne(ctx, bson.M{"_id": key.AggregateKey()}).Decode(&found)
+		if errors.Is(err, dm.ErrNoDocuments) {
+			return scriptScopeSourceDocument{}, domain.ErrScriptContentUnavailable
+		}
+		if err != nil {
+			return scriptScopeSourceDocument{}, err
+		}
+		target := found.Target
+		if target.AggregateKey() != key.AggregateKey() || target.ScopeName != "script."+key.ResourceID || target.SourceRevision < 1 ||
+			key.Kind == port.ContentRegistration && (target.SourceRevision != 1 || target.ByteLength != descriptor.ByteLength) {
+			return scriptScopeSourceDocument{}, domain.ErrDistributionStateInconsistent
+		}
+		if found.ConfirmedRevision != target.SourceRevision || found.ConfirmedOperationID != found.OperationID || !shared.ValidScriptDigest(found.ConfirmedDigest) {
+			return scriptScopeSourceDocument{}, domain.ErrScriptContentUnavailable
+		}
+		if key.Kind == port.ResourceState {
+			resourceSource = found
+		}
+	}
+	return resourceSource, nil
+}
+
+func declaresScriptScope(review *reviewdomain.ApplicationReview, resourceID string) bool {
+	snapshot := review.Snapshot()
+	name := reviewdomain.ScopeName("script." + resourceID)
+	return slices.Contains(snapshot.RequiredScopes(), name) || slices.Contains(snapshot.OptionalScopes(), name)
+}
+
+func requireApprovedScriptScopeSources(ctx context.Context, db *dm.Database, review *reviewdomain.ApplicationReview, lock bool) error {
+	facts := review.ScriptDependencies()
+	slices.SortFunc(facts, func(a, b shared.FrozenScriptReference) int { return strings.Compare(a.ResourceID, b.ResourceID) })
+	for _, fact := range facts {
+		if !declaresScriptScope(review, fact.ResourceID) {
+			continue
+		}
+		dependency, err := loadFrozenScriptDependency(ctx, db, review.ReviewID().String(), review.ApplicationID().String(), review.VersionID().String(), fact)
+		if err != nil {
+			return err
+		}
+		_, err = confirmedScriptScope(ctx, db, domain.ScriptDescriptor{ResourceID: domain.ResourceID(fact.ResourceID), VersionID: domain.VersionID(fact.VersionID),
+			Format: fact.Format, Digest: fact.Digest, ByteLength: int64(len(dependency.version.Text))})
+		if errors.Is(err, domain.ErrScriptContentUnavailable) {
+			return shared.ErrScriptDependencyPending
+		}
+		if err != nil {
+			return err
+		}
+		if lock {
+			if err := lockScriptScopeResource(ctx, db, fact.ResourceID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 type ScriptScopeSourceRepository struct {
@@ -201,4 +281,38 @@ func (r *ScriptScopeSourceRepository) updateScopeTask(ctx context.Context, lease
 	return r.db.Collection(scriptScopeOperations).UpdateOne(ctx,
 		bson.M{"_id": lease.Operation.ID, "status": "PENDING", "leaseToken": lease.Token},
 		bson.M{"$set": set, "$unset": bson.M{"leaseToken": ""}, "$min": bson.M{"leaseUntil": set["lastAttemptAt"]}})
+}
+
+func (r *ScriptScopeSourceRepository) ListConfirmedScopeSources(ctx context.Context, after string, limit int64) ([]port.ScopeSourceOperation, error) {
+	cursor, err := r.db.Collection(scriptScopeSources).Find(ctx,
+		bson.M{"_id": bson.M{"$gt": after}, "confirmedOperationId": bson.M{"$exists": true}},
+		options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetLimit(min(limit, 16)))
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	var documents []scriptScopeSourceDocument
+	if err := cursor.All(ctx, &documents); err != nil {
+		return nil, err
+	}
+	result := make([]port.ScopeSourceOperation, 0, len(documents))
+	for _, doc := range documents {
+		result = append(result, port.ScopeSourceOperation{ID: doc.OperationID, Target: doc.Target})
+	}
+	return result, nil
+}
+
+func (r *ScriptScopeSourceRepository) InvalidateScopeSource(ctx context.Context, operation port.ScopeSourceOperation, failure string, now time.Time) error {
+	_, err := withScriptTransaction(ctx, r.db, func(tx context.Context) (bool, error) {
+		result, err := r.db.Collection(scriptScopeSources).UpdateOne(tx,
+			bson.M{"_id": operation.Target.AggregateKey(), "operationId": operation.ID, "confirmedOperationId": operation.ID},
+			bson.M{"$unset": bson.M{"confirmedSourceRevision": "", "confirmedTargetDigest": "", "confirmedOperationId": ""}})
+		if err != nil || result.ModifiedCount == 0 {
+			return false, err
+		}
+		_, err = r.db.Collection(scriptScopeOperations).UpdateOne(tx, bson.M{"_id": operation.ID, "status": "COMPLETE"},
+			bson.M{"$set": bson.M{"status": "BLOCKED", "failureClass": failure, "lastAttemptAt": now}})
+		return err == nil, err
+	})
+	return err
 }

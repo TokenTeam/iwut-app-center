@@ -3,6 +3,7 @@ package mongo
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	pd "iwut-app-center/internal/publication/domain"
 	rd "iwut-app-center/internal/review/domain"
 	sd "iwut-app-center/internal/script/domain"
+	sp "iwut-app-center/internal/script/port"
 	"iwut-app-center/internal/shared"
 	vd "iwut-app-center/internal/version/domain"
 )
@@ -161,7 +163,8 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 	launch, _ := vd.NewLaunchURL("https://example.edu/apps/oauth-script")
 	rpc, _ := vd.NewRPCApiRange(1, 3)
 	caps, _ := vd.NewCapabilitySet([]string{"camera.read.v1"})
-	scopes, _ := vd.NewScopeRequest([]string{"profile.basic"}, nil)
+	scopeName := "script." + string(version.ResourceID)
+	scopes, _ := vd.NewScopeRequest([]string{"profile.basic", scopeName}, nil)
 	redirects, _ := vd.NewOAuthRedirectConfiguration([]string{"https://public-one.oauth.example.edu/callback"}, []string{"https://confidential-one.oauth.example.edu/callback"})
 	replacement, err := vd.NewDraftApplicationVersionReplacementWithOAuth(label, launch, rpc, caps, scopes, redirects)
 	if err != nil {
@@ -178,6 +181,22 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 	if _, err := submitter.Submit(t.Context(), candidate, seed.reviewID, seed.adminID, 41, "public-https.v1", time.Now()); err != nil {
 		t.Fatal(err)
 	}
+	syncRepo := NewScriptScopeSourceRepository(f.db)
+	for {
+		now := time.Now().Add(time.Minute).UTC()
+		lease, claimErr := syncRepo.ClaimScopeSource(t.Context(), now)
+		if claimErr != nil {
+			t.Fatal(claimErr)
+		}
+		if lease == nil {
+			break
+		}
+		if completeErr := syncRepo.CompleteScopeSource(t.Context(), *lease, sp.ScopeSourceReceipt{
+			OperationID: lease.Operation.ID, Outcome: sp.ScopeSourceApplied, SourceRevision: lease.Operation.Target.SourceRevision, TargetDigest: strings.Repeat("a", 64),
+		}, now); completeErr != nil {
+			t.Fatal(completeErr)
+		}
+	}
 	approvePublicationVersion(t, f.db, seed)
 	revision := int64(1)
 	publications := NewApplicationPublicationRepository(f.db)
@@ -186,6 +205,16 @@ func TestScriptDistributionOAuthIntegration_UCAPP047_BRSCR020(t *testing.T) {
 	runtime, err := provider.ResolveRuntime(t.Context(), f.publicID, od.ChannelTest, 1, 2, time.Now())
 	if err != nil || runtime.VersionID != seed.versionID.String() {
 		t.Fatal("script-bound OAuth runtime", err)
+	}
+	if len(runtime.ScriptBindings) != 1 || runtime.ScriptBindings[0].ScopeName != scopeName ||
+		runtime.ScriptBindings[0].VersionID != string(version.ID) || runtime.ScriptBindings[0].Digest != version.Content.Digest ||
+		runtime.ScriptBindings[0].SourceRevision != 2 {
+		t.Fatalf("invalid exact content binding: %+v", runtime.ScriptBindings)
+	}
+	wrong := runtime.Version()
+	wrong.ScriptBindingsDigest = strings.Repeat("b", 64)
+	if _, err := provider.ResolveAuthorizationContext(t.Context(), f.publicID, f.membership.TesterAuthID(), od.ChannelTest, 1, 2, wrong, time.Now()); !errors.Is(err, op.ErrRuntimeVersionChanged) {
+		t.Fatal("authorization accepted an unrelated binding digest", err)
 	}
 	before, err := provider.GetPublishedRedirects(t.Context(), seed.applicationID, time.Now())
 	if err != nil {

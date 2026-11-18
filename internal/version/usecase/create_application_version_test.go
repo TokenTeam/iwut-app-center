@@ -25,6 +25,10 @@ type fakeScopeCatalog struct {
 	scopes   []domain.ScopeName
 }
 
+func (fake *fakeScopeCatalog) ValidateDraftScopes(ctx context.Context, scopes []domain.ScopeName) error {
+	_, err := fake.EnsureAllRequestable(ctx, scopes)
+	return err
+}
 func (fake *fakeScopeCatalog) EnsureAllRequestable(_ context.Context, scopes []domain.ScopeName) (port.ScopeCatalogRevision, error) {
 	fake.calls++
 	fake.scopes = append([]domain.ScopeName{}, scopes...)
@@ -390,7 +394,7 @@ func TestCreateApplicationVersion_BR_VER_008_RequestCannotSpecifyServerFields(t 
 func TestCreateApplicationVersion_NilDependenciesReturnInternalFailure(t *testing.T) {
 	t.Parallel()
 
-	validCatalog := func() port.ScopeCatalog { return &fakeScopeCatalog{} }
+	validCatalog := func() port.DraftScopeCatalog { return &fakeScopeCatalog{} }
 	validID := func() port.ApplicationVersionIDGenerator { return &fakeVersionIDGenerator{id: testVersionID} }
 	validClock := func() port.Clock { return &fakeVersionClock{now: time.Now()} }
 	validRepository := func() port.ApplicationVersionRepository { return &fakeVersionRepository{} }

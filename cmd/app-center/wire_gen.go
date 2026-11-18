@@ -82,6 +82,23 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		cleanup()
 		return nil, nil, err
 	}
+	grpcDraftScopeCatalog := auth.NewGRPCDraftScopeCatalog(clientConn)
+	oAuthRedirectPolicy := preflight.NewOAuthRedirectPolicy()
+	applicationVersionUUIDv7Generator := generator.NewApplicationVersionUUIDv7Generator()
+	applicationVersionRepository := mongo.NewApplicationVersionRepository(database)
+	createApplicationVersionHandler := usecase2.NewCreateApplicationVersionHandler(grpcDraftScopeCatalog, oAuthRedirectPolicy, applicationVersionUUIDv7Generator, systemClock, applicationVersionRepository)
+	updateDraftApplicationVersionHandler := usecase2.NewUpdateDraftApplicationVersionHandler(grpcDraftScopeCatalog, oAuthRedirectPolicy, systemClock, applicationVersionRepository)
+	applicationVersionManagementCursorKey, err := provideApplicationVersionManagementCursorKey(configuration)
+	if err != nil {
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	applicationVersionManagementRepository := mongo.NewApplicationVersionManagementRepository(database, applicationVersionManagementCursorKey)
+	managementQuery := usecase2.NewManagementQuery(applicationVersionManagementRepository)
+	abandonApplicationVersionDraftHandler := usecase2.NewAbandonApplicationVersionDraftHandler(applicationVersionUUIDv7Generator, systemClock, applicationVersionRepository)
+	applicationVersionService := transport.NewApplicationVersionServiceWithQueryAndAbandonment(createApplicationVersionHandler, updateDraftApplicationVersionHandler, managementQuery, abandonApplicationVersionDraftHandler)
 	grpcScopeCatalogSnapshotSource, err := auth.NewGRPCScopeCatalogSnapshotSource(clientConn)
 	if err != nil {
 		cleanup3()
@@ -97,23 +114,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		cleanup()
 		return nil, nil, err
 	}
-	oAuthRedirectPolicy := preflight.NewOAuthRedirectPolicy()
-	applicationVersionUUIDv7Generator := generator.NewApplicationVersionUUIDv7Generator()
-	applicationVersionRepository := mongo.NewApplicationVersionRepository(database)
-	createApplicationVersionHandler := usecase2.NewCreateApplicationVersionHandler(scopeCatalogCache, oAuthRedirectPolicy, applicationVersionUUIDv7Generator, systemClock, applicationVersionRepository)
-	updateDraftApplicationVersionHandler := usecase2.NewUpdateDraftApplicationVersionHandler(scopeCatalogCache, oAuthRedirectPolicy, systemClock, applicationVersionRepository)
-	applicationVersionManagementCursorKey, err := provideApplicationVersionManagementCursorKey(configuration)
-	if err != nil {
-		cleanup3()
-		cleanup2()
-		cleanup()
-		return nil, nil, err
-	}
-	applicationVersionManagementRepository := mongo.NewApplicationVersionManagementRepository(database, applicationVersionManagementCursorKey)
-	managementQuery := usecase2.NewManagementQuery(applicationVersionManagementRepository)
-	abandonApplicationVersionDraftHandler := usecase2.NewAbandonApplicationVersionDraftHandler(applicationVersionUUIDv7Generator, systemClock, applicationVersionRepository)
-	applicationVersionService := transport.NewApplicationVersionServiceWithQueryAndAbandonment(createApplicationVersionHandler, updateDraftApplicationVersionHandler, managementQuery, abandonApplicationVersionDraftHandler)
-	reviewScopeCatalog := auth.NewReviewScopeCatalog(scopeCatalogCache)
+	reviewScopeCatalog := auth.NewReviewScopeCatalog(scopeCatalogCache, grpcDraftScopeCatalog)
 	launchURLSubmissionPolicy := preflight.NewLaunchURLSubmissionPolicy(resolver)
 	applicationReviewUUIDv7Generator := generator.NewApplicationReviewUUIDv7Generator()
 	applicationReviewRepository := mongo.NewApplicationReviewRepository(database)
@@ -141,7 +142,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 	applicationReviewQueryRepository := mongo.NewApplicationReviewQueryRepository(database)
 	reviewQuery := usecase3.NewReviewQuery(applicationReviewQueryRepository)
 	applicationReviewQueryService := transport.NewApplicationReviewQueryService(reviewQuery)
-	publicationScopeCatalog := auth.NewPublicationScopeCatalog(scopeCatalogCache)
+	publicationScopeCatalog := auth.NewPublicationScopeCatalog(scopeCatalogCache, grpcDraftScopeCatalog)
 	publicationLaunchURLSubmissionPolicy := preflight.NewPublicationLaunchURLSubmissionPolicy(launchURLSubmissionPolicy)
 	publicationUUIDv7Generator := generator.NewPublicationUUIDv7Generator()
 	applicationPublicationRepository := mongo.NewApplicationPublicationRepository(database)

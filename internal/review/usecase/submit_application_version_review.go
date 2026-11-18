@@ -3,6 +3,8 @@ package usecase
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 
 	"iwut-app-center/internal/review/domain"
 	"iwut-app-center/internal/review/port"
@@ -87,7 +89,10 @@ func (handler *SubmitApplicationVersionReviewHandler) Handle(
 		return nil, domain.NewInternalError(err)
 	}
 
-	scopeCatalogRevision, err := handler.scopeCatalog.EnsureAllRequestable(ctx, candidate.AllScopes())
+	scopes := slices.DeleteFunc(candidate.AllScopes(), func(name domain.ScopeName) bool {
+		return strings.HasPrefix(string(name), "script.")
+	})
+	scopeCatalogRevision, err := handler.scopeCatalog.EnsureAllRequestable(ctx, scopes)
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):

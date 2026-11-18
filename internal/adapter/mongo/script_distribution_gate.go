@@ -131,6 +131,15 @@ func applicationDistributedScripts(ctx context.Context, db *dm.Database, review 
 		if err != nil {
 			return nil, err
 		}
+		if lock && declaresScriptScope(review, fact.ResourceID) {
+			source, err := confirmedScriptScope(ctx, db, value.descriptor)
+			if err != nil {
+				return nil, scriptDistributionError(err)
+			}
+			if !source.Target.SourceAvailable {
+				return nil, script.ErrScriptContentUnavailable
+			}
+		}
 		out = append(out, value)
 	}
 	if lock {

@@ -34,7 +34,7 @@ type CreateApplicationVersionCommand struct {
 }
 
 type CreateApplicationVersionHandler struct {
-	scopeCatalog port.ScopeCatalog
+	scopeCatalog port.DraftScopeCatalog
 	oauthPolicy  port.OAuthRedirectPolicy
 	idGenerator  port.ApplicationVersionIDGenerator
 	clock        port.Clock
@@ -42,7 +42,7 @@ type CreateApplicationVersionHandler struct {
 }
 
 func NewCreateApplicationVersionHandler(
-	scopeCatalog port.ScopeCatalog,
+	scopeCatalog port.DraftScopeCatalog,
 	oauthPolicy port.OAuthRedirectPolicy,
 	idGenerator port.ApplicationVersionIDGenerator,
 	clock port.Clock,
@@ -118,7 +118,7 @@ func (handler *CreateApplicationVersionHandler) Handle(
 		return nil, domain.NewInternalError(nil)
 	}
 
-	_, err = handler.scopeCatalog.EnsureAllRequestable(ctx, scopeRequest.All())
+	err = handler.scopeCatalog.ValidateDraftScopes(ctx, scopeRequest.CatalogScopesForDraft())
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):

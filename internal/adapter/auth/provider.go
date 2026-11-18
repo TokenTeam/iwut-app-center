@@ -19,6 +19,8 @@ var ProviderSet = wire.NewSet(
 	NewGRPCScopeCatalogSnapshotSource,
 	wire.Bind(new(ScopeCatalogSnapshotSource), new(*GRPCScopeCatalogSnapshotSource)),
 	NewScopeCatalogCache,
+	NewGRPCDraftScopeCatalog,
+	wire.Bind(new(port.DraftScopeCatalog), new(*GRPCDraftScopeCatalog)),
 	wire.Bind(new(port.ScopeCatalog), new(*ScopeCatalogCache)),
 	NewReviewScopeCatalog,
 	wire.Bind(new(reviewport.ScopeCatalog), new(*ReviewScopeCatalog)),

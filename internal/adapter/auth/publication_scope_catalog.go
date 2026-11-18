@@ -14,10 +14,11 @@ import (
 // publication capability's narrow port. It does not introduce another catalog.
 type PublicationScopeCatalog struct {
 	cache *ScopeCatalogCache
+	items *GRPCDraftScopeCatalog
 }
 
-func NewPublicationScopeCatalog(cache *ScopeCatalogCache) *PublicationScopeCatalog {
-	return &PublicationScopeCatalog{cache: cache}
+func NewPublicationScopeCatalog(cache *ScopeCatalogCache, items *GRPCDraftScopeCatalog) *PublicationScopeCatalog {
+	return &PublicationScopeCatalog{cache: cache, items: items}
 }
 
 func (catalog *PublicationScopeCatalog) EnsureAllRequestable(
@@ -31,7 +32,11 @@ func (catalog *PublicationScopeCatalog) EnsureAllRequestable(
 	for index, scope := range scopes {
 		values[index] = versiondomain.ScopeName(scope)
 	}
-	revision, err := catalog.cache.EnsureAllRequestable(ctx, values)
+	ordinary, err := catalog.items.validateScriptItems(ctx, values, true)
+	var revision versionport.ScopeCatalogRevision
+	if err == nil {
+		revision, err = catalog.cache.EnsureAllRequestable(ctx, ordinary)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, versionport.ErrScopeNotRequestable):

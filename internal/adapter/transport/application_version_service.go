@@ -91,7 +91,10 @@ func (service *ApplicationVersionService) CreateApplicationVersion(
 		return nil, toTransportError(versiondomain.ErrDeveloperApprovalRequired)
 	}
 
-	references, err := scriptReferencesFromRequest(request.GetScriptReferences())
+	if request == nil || len(request.ProtoReflect().GetUnknown()) != 0 {
+		return nil, toTransportError(versiondomain.ErrInvalidApplicationScope)
+	}
+	required, optional, references, err := scopesFromRequest(request.GetScopes())
 	if err != nil {
 		return nil, toTransportError(err)
 	}
@@ -109,8 +112,8 @@ func (service *ApplicationVersionService) CreateApplicationVersion(
 			RPCApiMinVersion:          request.GetRpcApiMinVersion(),
 			RPCApiMaxVersionExclusive: request.GetRpcApiMaxVersionExclusive(),
 			RequiredCapabilities:      request.GetRequiredCapabilities(),
-			RequiredScopes:            request.GetRequiredScopes(),
-			OptionalScopes:            request.GetOptionalScopes(),
+			RequiredScopes:            required,
+			OptionalScopes:            optional,
 			ScriptReferences:          references,
 			PKCERedirectURIs:          request.GetOauthRedirects().GetPkceRedirectUris(),
 			ConfidentialRedirectURIs:  request.GetOauthRedirects().GetConfidentialRedirectUris(),
@@ -158,7 +161,10 @@ func (service *ApplicationVersionService) UpdateApplicationVersion(
 		return nil, toTransportError(versiondomain.ErrApplicationVersionNotFound)
 	}
 
-	references, err := scriptReferencesFromRequest(replacement.GetScriptReferences())
+	if len(replacement.ProtoReflect().GetUnknown()) != 0 {
+		return nil, toTransportError(versiondomain.ErrInvalidApplicationScope)
+	}
+	required, optional, references, err := scopesFromRequest(replacement.GetScopes())
 	if err != nil {
 		return nil, toTransportError(err)
 	}
@@ -175,8 +181,8 @@ func (service *ApplicationVersionService) UpdateApplicationVersion(
 			RPCApiMinVersion:          replacement.GetRpcApiMinVersion(),
 			RPCApiMaxVersionExclusive: replacement.GetRpcApiMaxVersionExclusive(),
 			RequiredCapabilities:      replacement.GetRequiredCapabilities(),
-			RequiredScopes:            replacement.GetRequiredScopes(),
-			OptionalScopes:            replacement.GetOptionalScopes(),
+			RequiredScopes:            required,
+			OptionalScopes:            optional,
 			ScriptReferences:          references,
 			PKCERedirectURIs:          replacement.GetOauthRedirects().GetPkceRedirectUris(),
 			ConfidentialRedirectURIs:  replacement.GetOauthRedirects().GetConfidentialRedirectUris(),

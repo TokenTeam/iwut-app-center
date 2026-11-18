@@ -312,14 +312,13 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	appVersionClient := appversionv1.NewApplicationVersionClient(connection)
 	appVersion := &appversionv1.CreateApplicationVersionRequest{
 		ApplicationId: application.GetId(), VersionLabel: "v1", LaunchUrl: "https://reviewable.e2e.edu/app",
-		RpcApiMinVersion: 1, RpcApiMaxVersionExclusive: 2, RequiredScopes: []string{"profile.basic"},
+		RpcApiMinVersion: 1, RpcApiMaxVersionExclusive: 2,
 	}
 	if _, err := appVersionClient.CreateApplicationVersion(developerContext, appVersion); status.Code(err) != codes.InvalidArgument {
-		t.Fatal("native create accepted missing script references", err)
+		t.Fatal("native create accepted missing scope declarations", err)
 	}
-	appVersion.ScriptReferences = &appversionv1.ScriptReferences{Items: []*appversionv1.ScriptReference{
-		{ScriptResourceId: resource.GetResourceId(), ScriptVersionId: draft.GetVersionId()},
-	}}
+	appVersion.Scopes = versionScopeFixture([]string{"profile.basic"}, nil)
+	appVersion.Scopes.Optional = append(appVersion.Scopes.Optional, scriptScopeFixture(resource.GetResourceId(), draft.GetVersionId()))
 	created, err := appVersionClient.CreateApplicationVersion(developerContext, appVersion)
 	if err != nil || len(created.GetScriptReferences().GetItems()) != 1 {
 		t.Fatal("native create did not save script reference", err)
@@ -390,6 +389,8 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 		t.Fatal("script approval receipt")
 	}
 	httpCall(http.MethodPost, decisionPath, reviewer, marshal(approve), http.StatusConflict, nil)
+	e2eWaitForScriptScopeConfirmation(t, ctx, database, "RESOURCE_STATE:"+resource.GetResourceId())
+	e2eWaitForScriptScopeConfirmation(t, ctx, database, "CONTENT_REGISTRATION:"+resource.GetResourceId()+":json:"+modified.GetDigest())
 	approvedApp, err := appReviewClient.DecideApplicationVersionReview(appReviewerContext, appApprove)
 	if err != nil || approvedApp.GetReview().GetStatus() != "APPROVED" || len(approvedApp.GetReview().GetDecision().GetApprovalValidation().GetScriptApprovals()) != 1 {
 		t.Fatal("real script approval did not unblock application", err)
@@ -427,7 +428,7 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	}
 	otherInput := proto.Clone(appVersion).(*appversionv1.CreateApplicationVersionRequest)
 	otherInput.ApplicationId = otherApplication.GetId()
-	otherInput.ScriptReferences.Items[0].ScriptVersionId = largeDraft.GetVersionId()
+	otherInput.Scopes.Optional[0].GetScript().VersionId = largeDraft.GetVersionId()
 	otherVersion, err := appVersionClient.CreateApplicationVersion(developerContext, otherInput)
 	if err != nil {
 		t.Fatal(err)
@@ -556,6 +557,7 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	if len(library.GetItems()) != 0 {
 		t.Fatal("cleared head remained recommended")
 	}
+	e2eWaitForScriptScopeConfirmation(t, ctx, database, "RESOURCE_STATE:"+resource.GetResourceId())
 	placed, err := appPublications.PlaceApprovedVersionInTestSlot(developerContext, placeApp)
 	if err != nil {
 		t.Fatal("published script failed to unblock App publication", err)
@@ -618,7 +620,7 @@ func TestE2E_UCAPP041_042_043_044_045_046_047_048_049_ScriptManagementHTTPAndGRP
 	// An approved empty dependency set is explicit on the real HTTP wire.
 	emptyVersionInput := proto.Clone(appVersion).(*appversionv1.CreateApplicationVersionRequest)
 	emptyVersionInput.VersionLabel = "without-scripts"
-	emptyVersionInput.ScriptReferences = &appversionv1.ScriptReferences{Items: []*appversionv1.ScriptReference{}}
+	emptyVersionInput.Scopes = versionScopeFixture([]string{"profile.basic"}, nil)
 	emptyVersion, err := appVersionClient.CreateApplicationVersion(developerContext, emptyVersionInput)
 	if err != nil {
 		t.Fatal(err)

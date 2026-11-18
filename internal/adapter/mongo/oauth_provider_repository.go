@@ -7,6 +7,7 @@ import (
 	publicationport "iwut-app-center/internal/publication/port"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,6 +20,7 @@ import (
 	profiledomain "iwut-app-center/internal/profile/domain"
 	profileport "iwut-app-center/internal/profile/port"
 	reviewdomain "iwut-app-center/internal/review/domain"
+	script "iwut-app-center/internal/script/domain"
 	"iwut-app-center/internal/shared"
 )
 
@@ -259,8 +261,9 @@ func (r *OAuthProviderRepository) resolveRuntimeSnapshot(ctx context.Context, cl
 		return nil, oauthport.ErrRuntimeUnavailable
 	}
 	approved, err := loadApplicationScriptReview(ctx, r.database, configuration.ApplicationID.String(), *versionID)
+	var scripts []distributedScript
 	if err == nil {
-		_, err = applicationDistributedScripts(ctx, r.database, approved, false)
+		scripts, err = applicationDistributedScripts(ctx, r.database, approved, false)
 	}
 	if err != nil {
 		return nil, mapRuntimeScriptError(err, oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
@@ -269,6 +272,34 @@ func (r *OAuthProviderRepository) resolveRuntimeSnapshot(ctx context.Context, cl
 	if createErr != nil {
 		return nil, oauthport.ErrStateInconsistent
 	}
+	bound := make(map[string]bool)
+	for _, name := range append(append([]string(nil), required...), optional...) {
+		if strings.HasPrefix(name, "script.") {
+			bound[name] = true
+		}
+	}
+	for _, distributed := range scripts {
+		descriptor := distributed.descriptor
+		name := "script." + string(descriptor.ResourceID)
+		if !bound[name] {
+			continue
+		}
+		source, err := confirmedScriptScope(ctx, r.database, descriptor)
+		if err != nil {
+			return nil, mapRuntimeScriptError(scriptDistributionError(err), oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
+		}
+		if !source.Target.SourceAvailable {
+			return nil, mapRuntimeScriptError(script.ErrScriptContentUnavailable, oauthport.ErrStateInconsistent, oauthport.ErrRuntimeUnavailable)
+		}
+		runtime.ScriptBindings = append(runtime.ScriptBindings, oauthdomain.RuntimeScriptBinding{ScopeName: name, ResourceID: string(descriptor.ResourceID),
+			VersionID: string(descriptor.VersionID), Format: descriptor.Format, Digest: descriptor.Digest, ByteLength: descriptor.ByteLength,
+			SourceRevision: source.ConfirmedRevision, TargetDigest: source.ConfirmedDigest})
+		delete(bound, name)
+	}
+	if len(bound) != 0 {
+		return nil, oauthport.ErrStateInconsistent
+	}
+	sort.Slice(runtime.ScriptBindings, func(i, j int) bool { return runtime.ScriptBindings[i].ScopeName < runtime.ScriptBindings[j].ScopeName })
 	return runtime, nil
 }
 

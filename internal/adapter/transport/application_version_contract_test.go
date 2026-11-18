@@ -13,8 +13,8 @@ func TestAPIContract_UCAPP002_RequestExcludesServerOwnedFieldsAndResponseIsCompl
 	t.Parallel()
 	request := &applicationversionv1.CreateApplicationVersionRequest{}
 	wantRequest := []string{
-		"application_id", "launch_url", "oauth_redirects", "optional_scopes", "required_capabilities", "required_scopes",
-		"rpc_api_max_version_exclusive", "rpc_api_min_version", "script_references", "version_label",
+		"application_id", "launch_url", "oauth_redirects", "required_capabilities",
+		"rpc_api_max_version_exclusive", "rpc_api_min_version", "scopes", "version_label",
 	}
 	if fields := messageFieldNames(t, request); strings.Join(fields, ",") != strings.Join(wantRequest, ",") {
 		t.Fatalf("request fields = %v, want %v", fields, wantRequest)
@@ -45,7 +45,7 @@ func TestAPIContract_UCAPP003_HTTPBodyIsCompleteReplacementWithoutServerState(t 
 		t.Fatalf("outer request fields = %v, want %v", fields, wantOuter)
 	}
 	replacement := &applicationversionv1.DraftApplicationVersionReplacement{}
-	wantReplacement := []string{"launch_url", "oauth_redirects", "optional_scopes", "required_capabilities", "required_scopes", "rpc_api_max_version_exclusive", "rpc_api_min_version", "script_references", "version_label"}
+	wantReplacement := []string{"launch_url", "oauth_redirects", "required_capabilities", "rpc_api_max_version_exclusive", "rpc_api_min_version", "scopes", "version_label"}
 	if fields := messageFieldNames(t, replacement); strings.Join(fields, ",") != strings.Join(wantReplacement, ",") {
 		t.Fatalf("replacement fields = %v, want %v", fields, wantReplacement)
 	}

@@ -46,6 +46,27 @@ func (runner *scriptScopeSourceRunner) Start(context.Context) error {
 			}
 		}
 	}()
+	runner.wg.Add(1)
+	go func() {
+		defer runner.wg.Done()
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		cursor := ""
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				attempt, cancelAttempt := context.WithTimeout(ctx, 30*time.Second)
+				next, err := runner.worker.ReconcileConfirmed(attempt, cursor, now.UTC())
+				cancelAttempt()
+				cursor = next
+				if err != nil && ctx.Err() == nil {
+					slog.Error("script scope source receipt reconciliation unavailable")
+				}
+			}
+		}
+	}()
 	return nil
 }
 

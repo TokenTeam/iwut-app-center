@@ -54,6 +54,8 @@ import (
 	applicationclosereauthv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/application_close_reauth"
 	developerstatusv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/developer_status"
 	scopecatalogv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/scope_catalog"
+	scriptscopev1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope"
+	scriptsourcev1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/script_scope_source"
 	systemprincipalv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/system_principal"
 	"google.golang.org/protobuf/proto"
 	authadapter "iwut-app-center/internal/adapter/auth"
@@ -248,6 +250,7 @@ func (resolver *e2eDNSResolver) LookupNetIP(_ context.Context, network, host str
 }
 
 type e2eScopeCatalogServer struct {
+	scriptSources *e2eScriptScopeAuthority
 	scopecatalogv1.UnimplementedScopeCatalogServer
 	calls       atomic.Int32
 	revision    atomic.Int64
@@ -310,7 +313,7 @@ func (server *e2eScopeCatalogServer) GetScopeCatalogSnapshot(
 	if server.unavailable.Load() {
 		return nil, status.Error(codes.Unavailable, "scope catalog unavailable")
 	}
-	return &scopecatalogv1.GetScopeCatalogSnapshotResponse{
+	response := &scopecatalogv1.GetScopeCatalogSnapshotResponse{
 		Revision:    server.revision.Load(),
 		GeneratedAt: timestamppb.New(time.Date(2026, time.September, 21, 0, 0, 0, 0, time.UTC)),
 		Scopes: []*scopecatalogv1.ScopeDefinition{
@@ -319,7 +322,37 @@ func (server *e2eScopeCatalogServer) GetScopeCatalogSnapshot(
 			{Name: "profile.basic", Requestable: !server.denyProfile.Load()},
 			{Name: "schedule.read", Requestable: true},
 		},
-	}, nil
+	}
+	if server.scriptSources != nil {
+		server.scriptSources.appendRequestable(response)
+	}
+	return response, nil
+}
+
+func (server *e2eScopeCatalogServer) BatchGetScopeDefinitions(ctx context.Context, request *scopecatalogv1.BatchGetScopeDefinitionsRequest) (*scopecatalogv1.BatchGetScopeDefinitionsResponse, error) {
+	snapshot, err := server.GetScopeCatalogSnapshot(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := &scopecatalogv1.BatchGetScopeDefinitionsResponse{ObservedAt: snapshot.GeneratedAt}
+	for _, name := range request.GetNames() {
+		if server.scriptSources != nil {
+			if definition := server.scriptSources.scopeItem(name); definition != nil {
+				out.Results = append(out.Results, &scopecatalogv1.ScopeDefinitionResult{Name: name, Result: &scopecatalogv1.ScopeDefinitionResult_Found{Found: definition}})
+				continue
+			}
+		}
+
+		item := &scopecatalogv1.ScopeDefinitionResult{Name: name, Result: &scopecatalogv1.ScopeDefinitionResult_NotFound{NotFound: &scopecatalogv1.ScopeDefinitionNotFound{}}}
+		for _, definition := range snapshot.Scopes {
+			if definition.Name == name {
+				item.Result = &scopecatalogv1.ScopeDefinitionResult_Found{Found: &scriptscopev1.ScopeItemDefinition{Name: name, Revision: snapshot.Revision, UpdatedAt: snapshot.GeneratedAt, Requestable: definition.Requestable}}
+				break
+			}
+		}
+		out.Results = append(out.Results, item)
+	}
+	return out, nil
 }
 
 // TestE2E_UCAPP001_ServeRequiresExplicitMigration proves the composed server
@@ -736,14 +769,13 @@ func TestE2E_UCAPP003_UpdateDraftApplicationVersionOverRealHTTP(t *testing.T) {
 		VersionId:        created.GetVersionId(),
 		ExpectedRevision: 2,
 		Replacement: &applicationversionv1.DraftApplicationVersionReplacement{
-			ScriptReferences:          &applicationversionv1.ScriptReferences{},
+
 			VersionLabel:              "v1.1.1",
 			LaunchUrl:                 "https://example.edu/apps/course-table/v1.1.1/",
 			RpcApiMinVersion:          3,
 			RpcApiMaxVersionExclusive: 6,
 			RequiredCapabilities:      []string{"camera.read.v1"},
-			RequiredScopes:            []string{"profile.basic"},
-			OptionalScopes:            []string{"calendar.read"},
+			Scopes:                    versionScopeFixture([]string{"profile.basic"}, []string{"calendar.read"}),
 		},
 	})
 	if err != nil {
@@ -2045,12 +2077,13 @@ func e2eStartAuthServer(t *testing.T, address string) (*e2eScopeCatalogServer, *
 	if err != nil {
 		t.Fatalf("listen for test Auth Scope Catalog: %v", err)
 	}
-	scopeService := &e2eScopeCatalogServer{}
+	scopeService := &e2eScopeCatalogServer{scriptSources: newE2EScriptScopeAuthority()}
 	scopeService.revision.Store(11)
 	developerService := &e2eDeveloperStatusServer{statuses: make(map[string]developerstatusv1.DeveloperStatus)}
 	developerService.systemAuthID = "auth-e2e-system"
 	server := grpc.NewServer()
 	scopecatalogv1.RegisterScopeCatalogServer(server, scopeService)
+	scriptsourcev1.RegisterScriptScopeSourceServiceServer(server, scopeService.scriptSources)
 	developerstatusv1.RegisterDeveloperStatusDirectoryServer(server, developerService)
 	systemprincipalv1.RegisterSystemPrincipalDirectoryServer(server, developerService)
 	done := make(chan error, 1)
@@ -2205,14 +2238,13 @@ func e2eHTTPCreateVersion(
 ) (int, http.Header, []byte) {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
-		"versionLabel":              versionLabel,
-		"scriptReferences":          map[string]any{"items": []any{}},
+		"versionLabel": versionLabel,
+
 		"launchUrl":                 "https://example.edu/apps/course-table/v1/",
 		"rpcApiMinVersion":          3,
 		"rpcApiMaxVersionExclusive": 5,
 		"requiredCapabilities":      requiredCapabilities,
-		"requiredScopes":            requiredScopes,
-		"optionalScopes":            optionalScopes,
+		"scopes":                    versionScopeJSONFixture(requiredScopes, optionalScopes),
 	})
 	if err != nil {
 		t.Fatalf("encode create-version request: %v", err)
@@ -2244,14 +2276,13 @@ func e2eHTTPUpdateVersion(
 ) (int, http.Header, []byte) {
 	t.Helper()
 	payload, err := json.Marshal(map[string]any{
-		"versionLabel":              versionLabel,
-		"scriptReferences":          map[string]any{"items": []any{}},
+		"versionLabel": versionLabel,
+
 		"launchUrl":                 launchURL,
 		"rpcApiMinVersion":          minVersion,
 		"rpcApiMaxVersionExclusive": maxVersion,
 		"requiredCapabilities":      requiredCapabilities,
-		"requiredScopes":            requiredScopes,
-		"optionalScopes":            optionalScopes,
+		"scopes":                    versionScopeJSONFixture(requiredScopes, optionalScopes),
 	})
 	if err != nil {
 		t.Fatalf("encode update-version request: %v", err)

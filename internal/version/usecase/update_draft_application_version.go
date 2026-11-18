@@ -24,14 +24,14 @@ type UpdateDraftApplicationVersionCommand struct {
 }
 
 type UpdateDraftApplicationVersionHandler struct {
-	scopeCatalog port.ScopeCatalog
+	scopeCatalog port.DraftScopeCatalog
 	oauthPolicy  port.OAuthRedirectPolicy
 	clock        port.Clock
 	repository   port.ApplicationVersionRepository
 }
 
 func NewUpdateDraftApplicationVersionHandler(
-	scopeCatalog port.ScopeCatalog,
+	scopeCatalog port.DraftScopeCatalog,
 	oauthPolicy port.OAuthRedirectPolicy,
 	clock port.Clock,
 	repository port.ApplicationVersionRepository,
@@ -112,7 +112,7 @@ func (handler *UpdateDraftApplicationVersionHandler) Handle(
 	if handler.scopeCatalog == nil || handler.clock == nil || handler.repository == nil {
 		return nil, domain.NewInternalError(nil)
 	}
-	_, err = handler.scopeCatalog.EnsureAllRequestable(ctx, scopeRequest.All())
+	err = handler.scopeCatalog.ValidateDraftScopes(ctx, scopeRequest.CatalogScopesForDraft())
 	if err != nil {
 		switch {
 		case errors.Is(err, port.ErrScopeNotRequestable):

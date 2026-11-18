@@ -1,6 +1,9 @@
 package domain
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 type ScopeName string
 
@@ -40,6 +43,16 @@ func (request ScopeRequest) All() []ScopeName {
 		return unicodeCodePointLess(string(values[left]), string(values[right]))
 	})
 	return values
+}
+
+func (request ScopeRequest) CatalogScopesForDraft() []ScopeName {
+	ordinary := make([]ScopeName, 0, len(request.required)+len(request.optional))
+	for _, name := range request.All() {
+		if !strings.HasPrefix(string(name), "script.") {
+			ordinary = append(ordinary, name)
+		}
+	}
+	return ordinary
 }
 
 func (request ScopeRequest) valid() bool {
