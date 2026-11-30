@@ -24,6 +24,10 @@ func (r *ApplicationProfileReviewQueryRepository) ListWorkspace(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
+	var technicalContains string
+	if technicalName, err := application.NewApplicationName(query.NameContains); err == nil {
+		technicalContains = technicalName.Key()
+	}
 	return withProfileReviewQuerySnapshot(r, ctx, func(tx context.Context, at time.Time) (*pd.ProfileReviewWorkspacePage, error) {
 		filter, timeKey, direction, index := profileReviewWorkspaceFilter(actor, query)
 		raws, err := r.profileReviewWorkspaceCandidates(tx, filter, timeKey, direction, index, position)
@@ -58,7 +62,7 @@ func (r *ApplicationProfileReviewQueryRepository) ListWorkspace(ctx context.Cont
 			if err != nil {
 				return nil, pp.ErrProfileReviewQueryStateInconsistent
 			}
-			item, current, visible, err := projectProfileReviewWorkspaceItem(actor, query, review, apps[appIDs[i]], revisions[revisionIDs[i]])
+			item, current, visible, err := projectProfileReviewWorkspaceItem(actor, query, technicalContains, review, apps[appIDs[i]], revisions[revisionIDs[i]])
 			if err != nil {
 				return nil, err
 			}
@@ -141,7 +145,7 @@ func profileReviewWorkspaceFilter(actor shared.AuthID, query pd.ProfileReviewWor
 	return filter, "decision.decidedAt", -1, index
 }
 
-func projectProfileReviewWorkspaceItem(actor shared.AuthID, query pd.ProfileReviewWorkspaceQuery, review *pd.ApplicationProfileReview, app applicationDocument, revision applicationProfileRevisionDocument) (pd.ProfileReviewWorkspaceItem, profileReviewWorkspacePosition, bool, error) {
+func projectProfileReviewWorkspaceItem(actor shared.AuthID, query pd.ProfileReviewWorkspaceQuery, technicalContains string, review *pd.ApplicationProfileReview, app applicationDocument, revision applicationProfileRevisionDocument) (pd.ProfileReviewWorkspaceItem, profileReviewWorkspacePosition, bool, error) {
 	var item pd.ProfileReviewWorkspaceItem
 	if err := validateProfileReviewWorkspaceParents(review, app, revision); err != nil {
 		return item, profileReviewWorkspacePosition{}, false, err
@@ -169,7 +173,7 @@ func projectProfileReviewWorkspaceItem(actor shared.AuthID, query pd.ProfileRevi
 		switch {
 		case strings.Contains(item.SubmittedDisplayName, query.NameContains):
 			item.NameMatch = pd.ProfileReviewMatchDisplayName
-		case query.TechnicalNameContains != "" && strings.Contains(app.NameKey, query.TechnicalNameContains):
+		case technicalContains != "" && strings.Contains(app.NameKey, technicalContains):
 			item.NameMatch = pd.ProfileReviewMatchTechnicalName
 		default:
 			return item, position, false, nil

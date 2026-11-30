@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	application "iwut-app-center/internal/application/domain"
 	pd "iwut-app-center/internal/profile/domain"
 	"iwut-app-center/internal/shared"
 )
@@ -75,9 +74,6 @@ func (q *ProfileReviewQuery) ListWorkspace(ctx context.Context, identity shared.
 			return nil, pd.ErrInvalidApplicationProfileReviewQuery
 		}
 		query.NameContains = name.String()
-		if technicalName, err := application.NewApplicationName(query.NameContains); err == nil {
-			query.TechnicalNameContains = technicalName.Key()
-		}
 	}
 	if q == nil || q.repository == nil {
 		return nil, pd.NewInternalError(nil)

@@ -17,12 +17,11 @@ const (
 )
 
 type ProfileReviewWorkspaceQuery struct {
-	Source                ProfileReviewWorkspaceSource
-	ApplicationID         shared.ApplicationID
-	NameContains          string
-	TechnicalNameContains string
-	PageSize              int32
-	PageToken             string
+	Source        ProfileReviewWorkspaceSource
+	ApplicationID shared.ApplicationID
+	NameContains  string
+	PageSize      int32
+	PageToken     string
 }
 
 type ProfileReviewWorkspaceNameMatch string
