@@ -14,6 +14,15 @@ import (
 	"iwut-app-center/internal/shared"
 )
 
+func profileReviewQueryTestRepository(t *testing.T, database *drivermongo.Database) *ApplicationProfileReviewQueryRepository {
+	t.Helper()
+	key, err := DeriveProfileManagementCursorKey([]byte("profile workspace integration test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewApplicationProfileReviewQueryRepository(database, key)
+}
+
 func createPendingProfileReviewQueryFixture(t *testing.T, database *drivermongo.Database, admin, name string, submittedAt time.Time) (*profiledomain.ApplicationProfileRevision, *profiledomain.ApplicationProfileReview) {
 	t.Helper()
 	application := createVersionTestApplication(t, database, admin, name)
@@ -33,7 +42,7 @@ func TestApplicationProfileReviewQueryRepositoryIntegration(t *testing.T) {
 	database := reusableIntegrationDatabase(t, integrationClient(t))
 	firstRevision, firstReview := createPendingProfileReviewQueryFixture(t, database, "profile-query-admin-1", "profile_query_one", time.Date(2026, 10, 7, 1, 0, 0, 0, time.UTC))
 	_, secondReview := createPendingProfileReviewQueryFixture(t, database, "profile-query-admin-2", "profile_query_two", time.Date(2026, 10, 7, 2, 0, 0, 0, time.UTC))
-	repository := NewApplicationProfileReviewQueryRepository(database)
+	repository := profileReviewQueryTestRepository(t, database)
 	reviewer := shared.AuthID("independent-profile-query-reviewer")
 
 	t.Run("BR-PRF-042 BR-PRF-043 BR-PRF-045 queue pagination and filter", func(t *testing.T) {

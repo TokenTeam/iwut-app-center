@@ -275,4 +275,106 @@ func TestE2E_UCAPP016_BR_PRF_023_032_ProfileDecision(t *testing.T) {
 	if resolver.calls.Load() != 0 {
 		t.Fatal("unexpected external inspection")
 	}
+
+	t.Run("BR-PRF-057 profile review workspace", func(t *testing.T) {
+		pending := makeSubmission(appID, "Profile_Decision Café")
+		auditorToken := e2eSignReviewerIdentity(t, key, "profile-auditor", "app.profile.review.history.read")
+		otherToken := e2eSignReviewerIdentity(t, key, "other-profile-reviewer", "app.profile.review")
+		workspace := queryv1.NewApplicationProfileReviewWorkspaceServiceClient(connection)
+		auditor := metadata.NewOutgoingContext(ctx, metadata.Pairs(transport.IdentityHeader, auditorToken))
+		other := metadata.NewOutgoingContext(ctx, metadata.Pairs(transport.IdentityHeader, otherToken))
+		list := func(c context.Context, input *queryv1.ListApplicationProfileReviewWorkspaceQuery) (*queryv1.ApplicationProfileReviewWorkspacePage, error) {
+			t.Helper()
+			return workspace.ListApplicationProfileReviewWorkspace(c, &queryv1.ListApplicationProfileReviewWorkspaceRequest{Query: input})
+		}
+		for _, tc := range []struct {
+			name string
+			want queryv1.ProfileReviewWorkspaceNameMatch
+		}{
+			{"Decision", queryv1.ProfileReviewWorkspaceNameMatch_SUBMITTED_DISPLAY_NAME},
+			{"DECISION", queryv1.ProfileReviewWorkspaceNameMatch_APPLICATION_TECHNICAL_NAME},
+			{"Cafe\u0301", queryv1.ProfileReviewWorkspaceNameMatch_SUBMITTED_DISPLAY_NAME},
+		} {
+			page, err := list(reviewerCtx, &queryv1.ListApplicationProfileReviewWorkspaceQuery{
+				Source: queryv1.ProfileReviewWorkspaceSource_PENDING, Selector: &queryv1.ListApplicationProfileReviewWorkspaceQuery_NameContains{NameContains: tc.name},
+			})
+			if err != nil || len(page.GetItems()) != 1 || page.Items[0].GetProfileReviewId() != pending.Review.ProfileReviewId ||
+				page.Items[0].GetNameMatch() != tc.want || page.Items[0].GetPending() == nil {
+				t.Fatalf("pending match %q got %v, %v", tc.name, page, err)
+			}
+		}
+		filter := &queryv1.ListApplicationProfileReviewWorkspaceQuery{
+			Source: queryv1.ProfileReviewWorkspaceSource_ALL, PageSize: 1,
+			Selector: &queryv1.ListApplicationProfileReviewWorkspaceQuery_ApplicationId{ApplicationId: appID},
+		}
+		page, err := list(auditor, filter)
+		if err != nil || len(page.GetItems()) != 1 || page.Items[0].GetDecided().GetDecidedBy() != "profile-reviewer" || page.GetNextPageToken() == "" {
+			t.Fatalf("ALL first page %v, %v", page, err)
+		}
+		filter.PageToken = page.GetNextPageToken()
+		start := page.Items[0].GetProfileReviewId()
+		page, err = list(auditor, filter)
+		if err != nil || len(page.GetItems()) != 1 || page.Items[0].GetProfileReviewId() == start {
+			t.Fatalf("ALL continuation %v, %v", page, err)
+		}
+		filter.Source = queryv1.ProfileReviewWorkspaceSource_MINE
+		if _, err = list(reviewerCtx, filter); status.Code(err) != codes.InvalidArgument {
+			t.Fatal("cursor crossed scope and actor", err)
+		}
+		filter.PageToken = ""
+		if _, err = list(auditor, filter); status.Code(err) != codes.PermissionDenied {
+			t.Fatal("history-only acquired MINE", err)
+		}
+		if page, err = list(other, filter); err != nil || len(page.GetItems()) != 0 {
+			t.Fatal("MINE leaked another reviewer's decision", page, err)
+		}
+		filter.Source = queryv1.ProfileReviewWorkspaceSource_PENDING
+		if _, err = list(auditor, filter); status.Code(err) != codes.PermissionDenied {
+			t.Fatal("history-only acquired PENDING", err)
+		}
+		if _, err = reviewClient.DecideApplicationProfileRevisionReview(auditor, request); status.Code(err) != codes.PermissionDenied {
+			t.Fatal("history-only acquired a decision command", err)
+		}
+		history := &queryv1.GetApplicationProfileReviewHistoryRequest{
+			ApplicationId: appID, ProfileRevisionId: second.ProfileRevision.ProfileRevisionId, ProfileReviewId: second.Review.ProfileReviewId,
+			Source: queryv1.ProfileReviewWorkspaceSource_ALL,
+		}
+		generatedWorkspace := queryv1.NewApplicationProfileReviewWorkspaceServiceHTTPClient(httpClient)
+		auditorHeaders := http.Header{transport.IdentityHeader: []string{auditorToken}}
+		historyDetail, err := generatedWorkspace.GetApplicationProfileReviewHistory(ctx, history, khttp.Header(&auditorHeaders))
+		if err != nil || !proto.Equal(historyDetail.GetReview(), rejected.Review) || historyDetail.GetReviewPolicy().GetVersion() != "app-profile-review-v1" ||
+			auditorHeaders.Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("original history detail %v, %v", historyDetail, err)
+		}
+		history.Source = queryv1.ProfileReviewWorkspaceSource_MINE
+		if _, err = workspace.GetApplicationProfileReviewHistory(other, history); status.Code(err) != codes.NotFound {
+			t.Fatal("MINE detail leaked another reviewer's decision", err)
+		}
+		known := &queryv1.GetApplicationProfileReviewRequest{ApplicationId: appID, ProfileRevisionId: history.ProfileRevisionId, ProfileReviewId: history.ProfileReviewId}
+		if _, err = queryClient.GetApplicationProfileReview(auditor, known); status.Code(err) != codes.PermissionDenied {
+			t.Fatal("history-only acquired original reviewer detail", err)
+		}
+		knownDetail, err := queryClient.GetApplicationProfileReview(other, known)
+		if err != nil || knownDetail.GetCurrentPublishedProfile().GetPublished().GetDisplayName() != "Next" ||
+			!proto.Equal(knownDetail.GetReview(), rejected.Review) {
+			t.Fatalf("original reviewer detail changed %v, %v", knownDetail, err)
+		}
+		for _, tc := range []struct {
+			token string
+			body  string
+			code  int
+		}{
+			{"", `{"source":"PENDING"}`, 401},
+			{auditorToken, `{"source":"PENDING","nameContains":"invalid?"}`, 403},
+			{reviewerToken, `{"source":"PENDING","source":"PENDING"}`, 400},
+			{reviewerToken, `{"source":"PENDING","unknown":true}`, 400},
+			{reviewerToken, `{"source":"PENDING","nameContains":"Decision","applicationId":"invalid"}`, 400},
+			{reviewerToken, `{"source":"PENDING","nameContains":"Decision"}`, 200},
+		} {
+			code, responseHeaders, raw := e2eHTTPAdminTransfer(t, httpAddress, tc.token, http.MethodPost, "/v1/reviews/application-profiles/workspace:search", []byte(tc.body))
+			if code != tc.code || responseHeaders.Get("Cache-Control") != "private, no-store" {
+				t.Fatalf("workspace HTTP got %d, want %d, %s", code, tc.code, raw)
+			}
+		}
+	})
 }

@@ -126,7 +126,7 @@ func TestReviewPolicyBindingIntegration_ProfileAAfterBAndResubmission(t *testing
 	if _, err := repo.DecideReview(t.Context(), reject); err != nil {
 		t.Fatal("A rejection after B", err)
 	}
-	detail, err := NewApplicationProfileReviewQueryRepository(db).Get(t.Context(), approve.ReviewerID, approve.ApplicationID, approve.ProfileRevisionID, approve.ProfileReviewID)
+	detail, err := profileReviewQueryTestRepository(t, db).Get(t.Context(), approve.ReviewerID, approve.ApplicationID, approve.ProfileRevisionID, approve.ProfileReviewID)
 	if err != nil || detail.ReviewPolicy.Version != a.Version || len(detail.ReviewPolicy.RequiredCheckDefinitions) != len(a.Definitions) {
 		t.Fatal("historical detail changed policy", err)
 	}
@@ -468,7 +468,7 @@ func TestReviewPolicyBindingIntegration_InvalidBoundDataFailsClosed(t *testing.T
 					r, in := bindingProfileFixture(t, db, "binding_profile_corrupt")
 					reviewColl, reviewFilter = applicationProfileReviewsCollectionName, bson.M{"profileReviewId": in.ProfileReviewID.String()}
 					query = func() error {
-						_, err := NewApplicationProfileReviewQueryRepository(db).Get(t.Context(), in.ReviewerID, in.ApplicationID, in.ProfileRevisionID, in.ProfileReviewID)
+						_, err := profileReviewQueryTestRepository(t, db).Get(t.Context(), in.ReviewerID, in.ApplicationID, in.ProfileRevisionID, in.ProfileReviewID)
 						return err
 					}
 					decide = func() error { _, err := r.DecideReview(t.Context(), in); return err }

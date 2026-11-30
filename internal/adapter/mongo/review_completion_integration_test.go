@@ -83,7 +83,7 @@ func TestBR_REV_034_InvalidPolicyDefinitionsFailClosedIntegration(t *testing.T) 
 func TestBR_PRF_043_046_PublishedReviewProjectionIntegration(t *testing.T) {
 	db := reusableIntegrationDatabase(t, integrationClient(t))
 	repo, in := decideProfileFixture(t, db)
-	query := NewApplicationProfileReviewQueryRepository(db)
+	query := profileReviewQueryTestRepository(t, db)
 	get := func() (*pd.ProfileReviewDetail, error) {
 		return query.Get(t.Context(), in.ReviewerID, in.ApplicationID, in.ProfileRevisionID, in.ProfileReviewID)
 	}
@@ -196,7 +196,7 @@ func TestBR_REV_016_BoundPolicyRetiredAfterPreflightCanCommitIntegration(t *test
 func TestBR_PRF_046_PublishedProjectionConcurrentApprovalSnapshotIntegration(t *testing.T) {
 	db := reusableIntegrationDatabase(t, integrationClient(t))
 	repo, in := decideProfileFixture(t, db)
-	query := NewApplicationProfileReviewQueryRepository(db)
+	query := profileReviewQueryTestRepository(t, db)
 	start := make(chan struct{})
 	done := make(chan error, 1)
 	go func() { <-start; _, err := repo.DecideReview(t.Context(), in); done <- err }()

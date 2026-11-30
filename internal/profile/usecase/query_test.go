@@ -29,6 +29,14 @@ func (f *fakeProfileReviewQueryRepository) Get(context.Context, shared.AuthID, s
 	return f.detail, f.err
 }
 
+func (f *fakeProfileReviewQueryRepository) ListWorkspace(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceQuery) (*profiledomain.ProfileReviewWorkspacePage, error) {
+	return nil, f.err
+}
+
+func (f *fakeProfileReviewQueryRepository) GetHistory(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceSource, shared.ApplicationID, profiledomain.ApplicationProfileRevisionID, profiledomain.ApplicationProfileReviewID) (*profiledomain.ProfileReviewHistoryDetail, error) {
+	return nil, f.err
+}
+
 func TestProfileReviewQuery_BRPRF041_BRPRF045(t *testing.T) {
 	repository := &fakeProfileReviewQueryRepository{page: &profiledomain.PendingProfileReviewPage{Items: []profiledomain.PendingProfileReviewSummary{}}}
 	query := NewProfileReviewQuery(repository)

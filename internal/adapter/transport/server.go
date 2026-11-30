@@ -424,6 +424,11 @@ func NewServers(
 		})
 	}
 	filters := []khttp.FilterFunc{testerMembershipCredentialFilter(verifier)}
+	var profileReviewWorkspace *ApplicationProfileReviewWorkspaceService
+	if profileReviewQueryService != nil {
+		profileReviewWorkspace = &ApplicationProfileReviewWorkspaceService{handler: profileReviewQueryService.handler}
+		filters = append(filters, profileReviewWorkspaceHTTPFilter(verifier))
+	}
 	if activityQueries != nil {
 		filters = append(filters, managementActivityHTTPFilter(verifier))
 	}
@@ -466,6 +471,7 @@ func NewServers(
 	profilereviewv1.RegisterApplicationProfileReviewHTTPServer(httpServer, profileReviewService)
 	if profileReviewQueryService != nil {
 		applicationprofilereviewqueryv1.RegisterApplicationProfileReviewQueryServiceHTTPServer(httpServer, profileReviewQueryService)
+		applicationprofilereviewqueryv1.RegisterApplicationProfileReviewWorkspaceServiceHTTPServer(httpServer, profileReviewWorkspace)
 	}
 	profilev1.RegisterApplicationProfileRevisionHTTPServer(httpServer, profileService)
 	catalogv1.RegisterCatalogHTTPServer(httpServer, catalogService)
@@ -538,6 +544,7 @@ func NewServers(
 	profilereviewv1.RegisterApplicationProfileReviewServer(grpcServer, profileReviewService)
 	if profileReviewQueryService != nil {
 		applicationprofilereviewqueryv1.RegisterApplicationProfileReviewQueryServiceServer(grpcServer, profileReviewQueryService)
+		applicationprofilereviewqueryv1.RegisterApplicationProfileReviewWorkspaceServiceServer(grpcServer, profileReviewWorkspace)
 	}
 	profilev1.RegisterApplicationProfileRevisionServer(grpcServer, profileService)
 	catalogv1.RegisterCatalogServer(grpcServer, catalogService)

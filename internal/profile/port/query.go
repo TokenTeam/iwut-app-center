@@ -16,4 +16,6 @@ var (
 type ProfileReviewQueryRepository interface {
 	ListPending(context.Context, shared.AuthID, *shared.ApplicationID, int32, string) (*profiledomain.PendingProfileReviewPage, error)
 	Get(context.Context, shared.AuthID, shared.ApplicationID, profiledomain.ApplicationProfileRevisionID, profiledomain.ApplicationProfileReviewID) (*profiledomain.ProfileReviewDetail, error)
+	ListWorkspace(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceQuery) (*profiledomain.ProfileReviewWorkspacePage, error)
+	GetHistory(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceSource, shared.ApplicationID, profiledomain.ApplicationProfileRevisionID, profiledomain.ApplicationProfileReviewID) (*profiledomain.ProfileReviewHistoryDetail, error)
 }

@@ -13,6 +13,7 @@ import (
 )
 
 type ApplicationProfileReviewQueryHandler interface {
+	applicationProfileReviewWorkspaceHandler
 	List(context.Context, shared.TrustedIdentity, profileusecase.ListPendingProfileReviewsQuery) (*profiledomain.PendingProfileReviewPage, error)
 	Get(context.Context, shared.TrustedIdentity, string, string, string) (*profiledomain.ProfileReviewDetail, error)
 }

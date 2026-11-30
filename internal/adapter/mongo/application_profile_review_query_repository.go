@@ -21,10 +21,13 @@ import (
 
 const profileReviewQueryScanBudget int64 = 500
 
-type ApplicationProfileReviewQueryRepository struct{ database *drivermongo.Database }
+type ApplicationProfileReviewQueryRepository struct {
+	database  *drivermongo.Database
+	cursorKey ProfileManagementCursorKey
+}
 
-func NewApplicationProfileReviewQueryRepository(database *drivermongo.Database) *ApplicationProfileReviewQueryRepository {
-	return &ApplicationProfileReviewQueryRepository{database: database}
+func NewApplicationProfileReviewQueryRepository(database *drivermongo.Database, cursorKey ProfileManagementCursorKey) *ApplicationProfileReviewQueryRepository {
+	return &ApplicationProfileReviewQueryRepository{database: database, cursorKey: cursorKey}
 }
 
 var _ profileport.ProfileReviewQueryRepository = (*ApplicationProfileReviewQueryRepository)(nil)
