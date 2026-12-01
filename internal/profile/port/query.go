@@ -19,3 +19,9 @@ type ProfileReviewQueryRepository interface {
 	ListWorkspace(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceQuery) (*profiledomain.ProfileReviewWorkspacePage, error)
 	GetHistory(context.Context, shared.AuthID, profiledomain.ProfileReviewWorkspaceSource, shared.ApplicationID, profiledomain.ApplicationProfileRevisionID, profiledomain.ApplicationProfileReviewID) (*profiledomain.ProfileReviewHistoryDetail, error)
 }
+
+// ReviewDecisionActorDirectory looks up current developer handles for stored
+// decision actors. An absent entry means no handle can be displayed.
+type ReviewDecisionActorDirectory interface {
+	LookupDeveloperHandles(context.Context, []shared.AuthID) (map[shared.AuthID]string, error)
+}

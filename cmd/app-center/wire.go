@@ -112,6 +112,7 @@ func wireAppWithResolver(configuration config.Config, resolver preflight.Resolve
 		wire.Bind(new(transport.OAuthClientProviderHandlers), new(*oauthclientusecase.ProviderHandlers)),
 		profileusecase.NewCreateApplicationProfileRevisionHandler,
 		profileusecase.NewProfileReviewQuery,
+		provideProfileReviewDecisionActorDirectory,
 		profileusecase.NewManagementQuery,
 		wire.Bind(new(transport.ApplicationProfileManagementQueryHandler), new(*profileusecase.ManagementQuery)),
 		wire.Bind(new(profileport.ManagementResponseSizer), new(*transport.ProfileManagementResponseSizer)),

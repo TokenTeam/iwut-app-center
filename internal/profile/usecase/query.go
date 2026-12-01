@@ -20,10 +20,11 @@ type ListPendingProfileReviewsQuery struct {
 }
 type ProfileReviewQuery struct {
 	repository profileport.ProfileReviewQueryRepository
+	actors     profileport.ReviewDecisionActorDirectory
 }
 
-func NewProfileReviewQuery(repository profileport.ProfileReviewQueryRepository) *ProfileReviewQuery {
-	return &ProfileReviewQuery{repository: repository}
+func NewProfileReviewQuery(repository profileport.ProfileReviewQueryRepository, actors profileport.ReviewDecisionActorDirectory) *ProfileReviewQuery {
+	return &ProfileReviewQuery{repository: repository, actors: actors}
 }
 func (q *ProfileReviewQuery) authorize(i shared.TrustedIdentity) error {
 	if !i.AuthID.IsValid() {

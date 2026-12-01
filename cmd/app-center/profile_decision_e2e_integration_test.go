@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	reviewv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_profile_review"
 	queryv1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_profile_review_query"
 	profilev1 "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_profile_revision"
+	actorv1 "github.com/TokenTeam/iwut-api-proto/gen/go/auth_center/v1/profile_review_actor_handle"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/grpc"
@@ -39,7 +42,14 @@ func TestE2E_UCAPP016_BR_PRF_023_032_ProfileDecision(t *testing.T) {
 	conflictToken := e2eSignReviewerIdentity(t, key, "profile-admin", "app.profile.review")
 	addresses := e2eReserveAddresses(t, 2)
 	httpAddress, grpcAddress := addresses[0], addresses[1]
-	configuration, err := config.Load(e2eEnvironment(map[string]string{config.MongoURIEnv: os.Getenv(mongoIntegrationURIEnv), config.MongoDatabaseEnv: database.Name(), config.HTTPAddrEnv: httpAddress, config.GRPCAddrEnv: grpcAddress, config.IdentityIssuerEnv: e2eIssuer, config.IdentityAudienceEnv: e2eAudience, config.IdentityPublicKeysEnv: e2eKeyID + "=" + keyPath, config.AuthScopeCatalogTargetEnv: e2eUnusedAuthTarget}))
+	actorDirectory := &profileReviewActorE2EServer{}
+	authAddress := startProfileReviewActorE2EServer(t, actorDirectory)
+	configuration, err := config.Load(e2eEnvironment(map[string]string{
+		config.MongoURIEnv: os.Getenv(mongoIntegrationURIEnv), config.MongoDatabaseEnv: database.Name(),
+		config.HTTPAddrEnv: httpAddress, config.GRPCAddrEnv: grpcAddress,
+		config.IdentityIssuerEnv: e2eIssuer, config.IdentityAudienceEnv: e2eAudience, config.IdentityPublicKeysEnv: e2eKeyID + "=" + keyPath,
+		config.AuthScopeCatalogTargetEnv: authAddress, config.ProfileReviewActorHandlesEnabledEnv: "true",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +317,12 @@ func TestE2E_UCAPP016_BR_PRF_023_032_ProfileDecision(t *testing.T) {
 			Source: queryv1.ProfileReviewWorkspaceSource_ALL, PageSize: 1,
 			Selector: &queryv1.ListApplicationProfileReviewWorkspaceQuery_ApplicationId{ApplicationId: appID},
 		}
+		if count := actorDirectory.calls.Load(); count != 0 {
+			t.Fatalf("pending and legacy reads made %d actor directory calls", count)
+		}
 		page, err := list(auditor, filter)
-		if err != nil || len(page.GetItems()) != 1 || page.Items[0].GetDecided().GetDecidedBy() != "profile-reviewer" || page.GetNextPageToken() == "" {
+		if err != nil || len(page.GetItems()) != 1 || page.Items[0].GetDecided().GetDecidedBy() != "profile-reviewer" ||
+			page.Items[0].GetDecided().GetDecidedByDeveloperHandle() != "reviewer-dev" || page.GetNextPageToken() == "" || actorDirectory.calls.Load() != 1 {
 			t.Fatalf("ALL first page %v, %v", page, err)
 		}
 		filter.PageToken = page.GetNextPageToken()
@@ -343,8 +357,17 @@ func TestE2E_UCAPP016_BR_PRF_023_032_ProfileDecision(t *testing.T) {
 		auditorHeaders := http.Header{transport.IdentityHeader: []string{auditorToken}}
 		historyDetail, err := generatedWorkspace.GetApplicationProfileReviewHistory(ctx, history, khttp.Header(&auditorHeaders))
 		if err != nil || !proto.Equal(historyDetail.GetReview(), rejected.Review) || historyDetail.GetReviewPolicy().GetVersion() != "app-profile-review-v1" ||
-			auditorHeaders.Get("Cache-Control") != "private, no-store" {
+			historyDetail.GetDecidedByDeveloperHandle() != "reviewer-dev" || auditorHeaders.Get("Cache-Control") != "private, no-store" {
 			t.Fatalf("original history detail %v, %v", historyDetail, err)
+		}
+		actorDirectory.unavailable.Store(true)
+		fallback, err := workspace.GetApplicationProfileReviewHistory(auditor, history)
+		if err != nil || fallback.DecidedByDeveloperHandle != nil || !proto.Equal(fallback.GetReview(), rejected.Review) {
+			t.Fatalf("directory error changed history: %v, %v", fallback, err)
+		}
+		fallbackJSON, err := protojson.Marshal(fallback)
+		if err != nil || bytes.Contains(fallbackJSON, []byte("decidedByDeveloperHandle")) {
+			t.Fatal("fallback should omit the optional handle")
 		}
 		history.Source = queryv1.ProfileReviewWorkspaceSource_MINE
 		if _, err = workspace.GetApplicationProfileReviewHistory(other, history); status.Code(err) != codes.NotFound {
@@ -377,4 +400,43 @@ func TestE2E_UCAPP016_BR_PRF_023_032_ProfileDecision(t *testing.T) {
 			}
 		}
 	})
+}
+
+type profileReviewActorE2EServer struct {
+	actorv1.UnimplementedProfileReviewActorHandleDirectoryServer
+	calls       atomic.Int32
+	unavailable atomic.Bool
+}
+
+func startProfileReviewActorE2EServer(t *testing.T, directory *profileReviewActorE2EServer) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	actorv1.RegisterProfileReviewActorHandleDirectoryServer(server, directory)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	return listener.Addr().String()
+}
+
+func (s *profileReviewActorE2EServer) BatchGetProfileReviewActorHandles(ctx context.Context, request *actorv1.BatchGetProfileReviewActorHandlesRequest) (*actorv1.BatchGetProfileReviewActorHandlesResponse, error) {
+	s.calls.Add(1)
+	auth := metadata.ValueFromIncomingContext(ctx, "authorization")
+	if len(auth) != 1 || !strings.HasPrefix(auth[0], "Bearer ") {
+		return nil, status.Error(codes.Unauthenticated, "missing service identity")
+	}
+	if s.unavailable.Load() {
+		return nil, status.Error(codes.Unavailable, "directory unavailable")
+	}
+	response := &actorv1.BatchGetProfileReviewActorHandlesResponse{}
+	for _, id := range request.GetAuthIds() {
+		entry := &actorv1.ProfileReviewActorHandle{AuthId: id}
+		if id == "profile-reviewer" {
+			entry.DeveloperHandle = proto.String("reviewer-dev")
+		}
+		response.Entries = append(response.Entries, entry)
+	}
+	return response, nil
 }

@@ -179,6 +179,7 @@ commit IDs; report dirty-input fingerprints identify pre-commit verification.
 | `APP_CENTER_TESTER_JOIN_URL_PREFIX` | no | `https://app.example/tester/join` | Mock or deployed HTTP(S) join entrance, with optional path and no userinfo, query or fragment |
 | `APP_CENTER_SCOPE_CATALOG_CACHE_TTL` | no | `5m` | Scope Catalog cache TTL |
 | `APP_CENTER_AUTH_SCOPE_CATALOG_GRPC_TARGET` | `serve` | — | Auth Center native gRPC target shared by Scope Catalog, Developer Status and System Principal clients |
+| `APP_CENTER_PROFILE_REVIEW_ACTOR_HANDLES_ENABLED` | no | `false` | Look up developer handles for decision actors in Profile review history using the existing Auth connection. Enable once Auth is ready and Console accepts the optional response fields. |
 | `APP_CENTER_SERVICE_IDENTITY_ID` | `serve` | — | pre-registered caller service ID |
 | `APP_CENTER_SERVICE_IDENTITY_KID` | `serve` | — | active private-key ID registered in Auth |
 | `APP_CENTER_SERVICE_IDENTITY_AUDIENCE` | no | `iwut-auth-center` | audience for service-call JWS |

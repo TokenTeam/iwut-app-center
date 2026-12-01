@@ -19,6 +19,7 @@ import (
 	"iwut-app-center/internal/application/usecase"
 	"iwut-app-center/internal/config"
 	oauthclientusecase "iwut-app-center/internal/oauthclient/usecase"
+	profileport "iwut-app-center/internal/profile/port"
 	reviewport "iwut-app-center/internal/review/port"
 	reviewusecase "iwut-app-center/internal/review/usecase"
 	versionusecase "iwut-app-center/internal/version/usecase"
@@ -119,6 +120,13 @@ func provideAuthScopeCatalogConnection(configuration config.Config, signer *auth
 
 func provideAuthScopeCatalogConnectionWithObservability(configuration config.Config, signer *authadapter.ServiceIdentitySigner, observability *observabilityRuntime) (*grpc.ClientConn, func(), error) {
 	return newAuthScopeCatalogConnection(configuration, signer, observability.clientInterceptor)
+}
+
+func provideProfileReviewDecisionActorDirectory(configuration config.Config, connection *grpc.ClientConn) profileport.ReviewDecisionActorDirectory {
+	if !configuration.ProfileReviewActorHandlesEnabled {
+		return nil
+	}
+	return authadapter.NewGRPCProfileReviewActorDirectory(connection)
 }
 
 func newAuthScopeCatalogConnection(configuration config.Config, signer *authadapter.ServiceIdentitySigner, tracing grpc.UnaryClientInterceptor) (*grpc.ClientConn, func(), error) {

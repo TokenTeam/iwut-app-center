@@ -50,6 +50,8 @@ const (
 	TraceSampleRatioEnv             = "APP_CENTER_TRACE_SAMPLE_RATIO"
 	MetricExportIntervalEnv         = "APP_CENTER_METRIC_EXPORT_INTERVAL"
 
+	ProfileReviewActorHandlesEnabledEnv = "APP_CENTER_PROFILE_REVIEW_ACTOR_HANDLES_ENABLED"
+
 	DefaultTesterJoinURLPrefix     = "https://app.example/tester/join"
 	DefaultScopeCatalogCacheTTL    = 5 * time.Minute
 	DefaultHTTPAddr                = ":8080"
@@ -75,6 +77,8 @@ type LookupEnv func(key string) (value string, found bool)
 // receive the scalar values they need through constructors and never read the
 // environment themselves.
 type Config struct {
+	ProfileReviewActorHandlesEnabled bool
+
 	OwnerExitEnabled             bool
 	ApplicationClosureEnabled    bool
 	ApplicationOperationsEnabled bool
@@ -271,6 +275,15 @@ func Load(lookup LookupEnv) (Config, error) {
 	}
 	if configuration.AuthScopeCatalogTarget, err = requiredValue(lookup, AuthScopeCatalogTargetEnv); err != nil {
 		return Config{}, err
+	}
+	if value, found := lookup(ProfileReviewActorHandlesEnabledEnv); found {
+		switch value {
+		case "true":
+			configuration.ProfileReviewActorHandlesEnabled = true
+		case "false":
+		default:
+			return Config{}, fmt.Errorf("%w: %s must be true or false", ErrInvalidConfiguration, ProfileReviewActorHandlesEnabledEnv)
+		}
 	}
 	if configuration.ServiceIdentityID, err = requiredValue(lookup, ServiceIdentityIDEnv); err != nil {
 		return Config{}, err

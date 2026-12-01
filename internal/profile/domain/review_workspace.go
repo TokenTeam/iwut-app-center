@@ -41,9 +41,10 @@ type ProfileReviewWorkspaceItem struct {
 }
 
 type ProfileReviewHistoryDecision struct {
-	Outcome   ProfileReviewStatus
-	DecidedBy shared.AuthID
-	DecidedAt time.Time
+	Outcome                  ProfileReviewStatus
+	DecidedBy                shared.AuthID
+	DecidedAt                time.Time
+	DecidedByDeveloperHandle string
 }
 
 type ProfileReviewWorkspacePage struct {
@@ -53,9 +54,10 @@ type ProfileReviewWorkspacePage struct {
 }
 
 type ProfileReviewHistoryDetail struct {
-	ApplicationName string
-	Sequence        int32
-	Review          *ApplicationProfileReview
-	ReviewPolicy    ProfileReviewPolicyContext
-	AsOf            time.Time
+	ApplicationName          string
+	Sequence                 int32
+	Review                   *ApplicationProfileReview
+	ReviewPolicy             ProfileReviewPolicyContext
+	AsOf                     time.Time
+	DecidedByDeveloperHandle string
 }

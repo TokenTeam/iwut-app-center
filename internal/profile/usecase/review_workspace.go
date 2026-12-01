@@ -85,7 +85,40 @@ func (q *ProfileReviewQuery) ListWorkspace(ctx context.Context, identity shared.
 	if page == nil {
 		return nil, pd.ErrApplicationProfileReviewStateInconsistent
 	}
+	if input.Source != pd.ProfileReviewWorkspacePending && q.actors != nil {
+		q.enrichWorkspaceDecisions(ctx, page)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	return page, nil
+}
+
+func (q *ProfileReviewQuery) enrichWorkspaceDecisions(ctx context.Context, page *pd.ProfileReviewWorkspacePage) {
+	ids := make([]shared.AuthID, 0, len(page.Items))
+	seen := make(map[shared.AuthID]struct{}, len(page.Items))
+	for _, item := range page.Items {
+		if item.Decided == nil {
+			continue
+		}
+		id := item.Decided.DecidedBy
+		if _, exists := seen[id]; !exists {
+			ids = append(ids, id)
+			seen[id] = struct{}{}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	handles, err := q.actors.LookupDeveloperHandles(ctx, ids)
+	if err != nil {
+		return
+	}
+	for i := range page.Items {
+		if decision := page.Items[i].Decided; decision != nil {
+			decision.DecidedByDeveloperHandle = handles[decision.DecidedBy]
+		}
+	}
 }
 
 func (q *ProfileReviewQuery) GetHistory(ctx context.Context, identity shared.TrustedIdentity, source pd.ProfileReviewWorkspaceSource, applicationID, revisionID, reviewID string) (*pd.ProfileReviewHistoryDetail, error) {
@@ -104,8 +137,21 @@ func (q *ProfileReviewQuery) GetHistory(ctx context.Context, identity shared.Tru
 	if err != nil {
 		return nil, mapProfileQueryError(err)
 	}
-	if detail == nil || detail.Review == nil || detail.Review.Decision() == nil {
+	if detail == nil || detail.Review == nil {
 		return nil, pd.ErrApplicationProfileReviewStateInconsistent
+	}
+	decision := detail.Review.Decision()
+	if decision == nil {
+		return nil, pd.ErrApplicationProfileReviewStateInconsistent
+	}
+	if q.actors != nil {
+		handles, err := q.actors.LookupDeveloperHandles(ctx, []shared.AuthID{decision.DecidedBy})
+		if contextErr := ctx.Err(); contextErr != nil {
+			return nil, contextErr
+		}
+		if err == nil {
+			detail.DecidedByDeveloperHandle = handles[decision.DecidedBy]
+		}
 	}
 	return detail, nil
 }

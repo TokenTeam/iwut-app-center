@@ -4,6 +4,7 @@ import (
 	"context"
 
 	pb "github.com/TokenTeam/iwut-api-proto/gen/go/app_center/v1/application_profile_review_query"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	pd "iwut-app-center/internal/profile/domain"
@@ -66,10 +67,14 @@ func (s *ApplicationProfileReviewWorkspaceService) ListApplicationProfileReviewW
 			row.State = &pb.ApplicationProfileReviewWorkspaceItem_Pending{Pending: profileEligibilityResponse(*item.Pending)}
 		} else {
 			decision := item.Decided
-			row.State = &pb.ApplicationProfileReviewWorkspaceItem_Decided{Decided: &pb.ProfileReviewWorkspaceDecision{
+			projected := &pb.ProfileReviewWorkspaceDecision{
 				Outcome:   pb.ProfileReviewWorkspaceOutcome(pb.ProfileReviewWorkspaceOutcome_value[string(decision.Outcome)]),
 				DecidedBy: decision.DecidedBy.String(), DecidedAt: timestamppb.New(decision.DecidedAt),
-			}}
+			}
+			if decision.DecidedByDeveloperHandle != "" {
+				projected.DecidedByDeveloperHandle = proto.String(decision.DecidedByDeveloperHandle)
+			}
+			row.State = &pb.ApplicationProfileReviewWorkspaceItem_Decided{Decided: projected}
 		}
 		out.Items = append(out.Items, row)
 	}
@@ -89,12 +94,16 @@ func (s *ApplicationProfileReviewWorkspaceService) GetApplicationProfileReviewHi
 	if err != nil {
 		return nil, toTransportError(err)
 	}
-	return &pb.ApplicationProfileReviewHistoryDetail{
+	out := &pb.ApplicationProfileReviewHistoryDetail{
 		ApplicationName: detail.ApplicationName, Sequence: detail.Sequence, Review: applicationProfileReviewResponse(detail.Review),
 		ReviewPolicy: &pb.ProfileReviewPolicyContext{
 			Version: detail.ReviewPolicy.Version, RequiredCheckIds: append([]string(nil), detail.ReviewPolicy.RequiredCheckIDs...),
 			RequiredCheckDefinitions: profileReviewCheckDefinitionsResponse(detail.ReviewPolicy.RequiredCheckDefinitions),
 		},
 		AsOf: timestamppb.New(detail.AsOf),
-	}, nil
+	}
+	if detail.DecidedByDeveloperHandle != "" {
+		out.DecidedByDeveloperHandle = proto.String(detail.DecidedByDeveloperHandle)
+	}
+	return out, nil
 }

@@ -78,6 +78,9 @@ func TestLoad_DefaultsWhenOptionalVariablesAreMissing(t *testing.T) {
 	if configuration.ApplicationOperationsEnabled {
 		t.Fatal("ApplicationOperationsEnabled = true, want default false")
 	}
+	if configuration.ProfileReviewActorHandlesEnabled {
+		t.Fatal("ProfileReviewActorHandlesEnabled = true, want default false")
+	}
 }
 
 func TestLoad_UsesExplicitValues(t *testing.T) {
@@ -209,6 +212,7 @@ func TestLoad_RejectsExplicitInvalidValues(t *testing.T) {
 		{name: "negative service clock skew", key: ServiceClockSkewEnv, value: "-1s"},
 		{name: "invalid application closure flag", key: ApplicationClosureEnabledEnv, value: "TRUE"},
 		{name: "invalid application operations flag", key: ApplicationOperationsEnabledEnv, value: "TRUE"},
+		{name: "invalid profile review actor handles flag", key: ProfileReviewActorHandlesEnabledEnv, value: "TRUE"},
 		{name: "invalid log level", key: LogLevelEnv, value: "TRACE"},
 		{name: "empty OTLP endpoint", key: OTLPGRPCEndpointEnv, value: ""},
 		{name: "OTLP endpoint with scheme", key: OTLPGRPCEndpointEnv, value: "https://collector:4317"},
