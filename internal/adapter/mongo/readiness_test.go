@@ -32,13 +32,13 @@ func TestSupportsTransactions(t *testing.T) {
 func TestRequiredMigrationRecorded(t *testing.T) {
 	t.Parallel()
 
-	if RequiredMigrationID != "0046_item_scope_validation" {
-		t.Fatalf("RequiredMigrationID = %q, want 0046_item_scope_validation", RequiredMigrationID)
+	if RequiredMigrationID != "0047_profile_review_workspace" {
+		t.Fatalf("RequiredMigrationID = %q, want 0047_profile_review_workspace", RequiredMigrationID)
 	}
 	if requiredMigrationRecorded(nil) {
 		t.Fatal("empty ledger must not satisfy the required migration")
 	}
-	if requiredMigrationRecorded([]string{"0001_application_creation", scriptVersionMigrationID}) {
+	if requiredMigrationRecorded([]string{"0001_application_creation", scopeValidationMigrationID}) {
 		t.Fatal("older ledger must not satisfy the required migration")
 	}
 	if !requiredMigrationRecorded([]string{"0001_application_creation", RequiredMigrationID}) {

@@ -25,7 +25,12 @@ func TestProfileReviewMigrationIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("BR-PRF-019 identity attempt source and pending unique indexes", func(t *testing.T) {
-		assertIndexNames(t, collection, []string{"_id_", profileReviewIDUniqueIndexName, profileReviewAttemptUniqueIndexName, profileReviewSourceUniqueIndexName, profileReviewPendingUniqueIndexName, profileReviewQueueIndexName, activitySubmissionIndexName, activityDecisionIndexName})
+		assertIndexNames(t, collection, []string{
+			"_id_", profileReviewIDUniqueIndexName, profileReviewAttemptUniqueIndexName, profileReviewSourceUniqueIndexName,
+			profileReviewPendingUniqueIndexName, profileReviewQueueIndexName, activitySubmissionIndexName, activityDecisionIndexName,
+			profileReviewPendingByAppIndex, profileReviewHistoryIndex, profileReviewHistoryByAppIndex,
+			profileReviewHistoryByActorIndex, profileReviewHistoryByBothIndex,
+		})
 		for _, test := range []struct {
 			name   string
 			mutate func(*applicationProfileReviewDocument)
@@ -104,11 +109,12 @@ func TestProfileReviewMigrationIntegration(t *testing.T) {
 		if count, err := db.Collection(migrationLedgerCollectionName).CountDocuments(t.Context(), bson.M{"_id": applicationProfileReviewMigrationID}); err != nil || count != 1 {
 			t.Fatal(count, err)
 		}
-		if _, err := db.Collection(migrationLedgerCollectionName).DeleteOne(t.Context(), bson.M{"_id": RequiredMigrationID}); err != nil {
-			t.Fatal(err)
+		removed, err := db.Collection(migrationLedgerCollectionName).DeleteOne(t.Context(), bson.M{"_id": profileReviewWorkspaceMigrationID})
+		if err != nil || removed.DeletedCount != 1 {
+			t.Fatalf("remove workspace migration ledger entry: %v, %v", removed, err)
 		}
-		if err := VerifyDeploymentReadiness(t.Context(), db); err == nil {
-			t.Fatal("readiness accepted missing review migration")
+		if err := VerifyDeploymentReadiness(t.Context(), db); err == nil || !strings.Contains(err.Error(), profileReviewWorkspaceMigrationID) {
+			t.Fatalf("readiness did not reject missing workspace migration: %v", err)
 		}
 		if err := NewMigrator(db).Migrate(t.Context()); err != nil {
 			t.Fatal(err)
