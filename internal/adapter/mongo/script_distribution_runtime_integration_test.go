@@ -201,7 +201,9 @@ func testScriptRuntimeAvailability(t *testing.T, optional bool) {
 			break
 		}
 		if completeErr := syncRepo.CompleteScopeSource(t.Context(), *lease, sp.ScopeSourceReceipt{
-			OperationID: lease.Operation.ID, Outcome: sp.ScopeSourceApplied, SourceRevision: lease.Operation.Target.SourceRevision, TargetDigest: strings.Repeat("a", 64),
+			OperationID: lease.Operation.ID, AggregateKey: lease.Operation.Target.AggregateKey(),
+			RequestedSourceRevision: lease.Operation.Target.SourceRevision, RequestedTargetDigest: strings.Repeat("a", 64),
+			Outcome: sp.ScopeSourceApplied, SourceRevision: lease.Operation.Target.SourceRevision, TargetDigest: strings.Repeat("a", 64),
 		}, now); completeErr != nil {
 			t.Fatal(completeErr)
 		}
